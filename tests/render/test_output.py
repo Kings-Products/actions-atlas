@@ -295,11 +295,13 @@ class OutputFolderTests(SiteCase):
         shutil.move(self.out / MANIFEST_NAME, target)
         (self.out / MANIFEST_NAME).symlink_to(target)
         before = target.read_bytes()
+        site = self.snapshot(self.out)
 
         with self.assertRaisesRegex(OptionsError, "symbolic link"):
             self.render()
 
         self.assertEqual(target.read_bytes(), before)
+        self.assertEqual(self.snapshot(self.out), site)
 
     def test_a_listed_file_below_a_linked_folder_is_left_alone_when_nothing_replaces_it(self):
         self.render()

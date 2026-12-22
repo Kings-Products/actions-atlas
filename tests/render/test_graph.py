@@ -284,6 +284,25 @@ class GraphPageTests(SiteCase):
         self.assertIn("passes on to b made", text)
         self.assertIn("receives from a made", text)
 
+    def test_a_card_that_calls_a_workflow_lists_what_it_receives_too(self):
+        site = self.build(
+            {
+                ".github/workflows/leaf.yml": (
+                    "on: workflow_call\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    "      - {uses: actions/download-artifact@v4, with: {name: made}}\n"
+                ),
+                ".github/workflows/w.yml": (
+                    "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    "      - {uses: actions/upload-artifact@v4, with: {name: made, path: o}}\n"
+                    "  b: {needs: a, uses: ./.github/workflows/leaf.yml}\n"
+                ),
+            }
+        )
+
+        text = read_page(site, "workflows/w.html").text()
+
+        self.assertIn("receives from a made", text)
+
     def test_the_graph_keeps_a_lane_below_the_cards_for_each_file_that_enters_or_leaves(self):
         site = self.build(
             {".github/workflows/w.yml": self.ARTIFACTS, "actions-atlas.yml": self.OUTSIDE}

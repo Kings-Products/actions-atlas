@@ -50,6 +50,22 @@ jobs:
       - {uses: actions/download-artifact@v4, with: {name: three}}
 """
 
+
+def _crossing_workflow() -> str:
+    """Two columns of three jobs whose hand-overs cross in the gap between them."""
+    producers = "".join(
+        f'  {name}:\n    runs-on: ubuntu-latest\n    outputs: {{v: "${{{{ steps.s.outputs.v }}}}"}}\n'
+        "    steps:\n      - {id: s, run: echo}\n"
+        for name in ("p1", "p2", "p3")
+    )
+    consumers = "".join(
+        f"  {name}:\n    needs: [{', '.join(needs)}]\n    runs-on: ubuntu-latest\n    steps:\n"
+        + "".join(f"      - run: echo ${{{{ needs.{n}.outputs.v }}}}\n" for n in needs)
+        for name, needs in (("c1", ("p1",)), ("c2", ("p2",)), ("c3", ("p1", "p3")))
+    )
+    return "name: crossing\non: push\njobs:\n" + producers + consumers
+
+
 CATALOG = r"""
 const input = document.querySelector('.search-box input');
 const visible = () => [...document.querySelectorAll('.cat-row:not([hidden])')].map((r) => r.dataset.name);
@@ -167,6 +183,20 @@ out.width = frame.clientWidth;
 out.scroll = frame.contentDocument.documentElement.scrollWidth;
 """
 
+OVERLAP = r"""
+await wait(800);
+const marks = [...document.querySelectorAll('button.hmark')];
+out.markers = marks.length;
+out.overlaps = 0;
+marks.forEach((mark, index) => {
+  const box = mark.getBoundingClientRect();
+  marks.slice(index + 1).forEach((other) => {
+    const o = other.getBoundingClientRect();
+    if (box.left < o.right && o.left < box.right && box.top < o.bottom && o.top < box.bottom) out.overlaps += 1;
+  });
+});
+"""
+
 POPOVER_TEXT = r"""
 await wait(800);
 const mark = document.querySelector('button.hmark');
@@ -205,6 +235,7 @@ class BrowserSmokeTests(unittest.TestCase):
             "  y:\n    needs: ['x<img/src=1/onerror=window.pwned=1>']\n    runs-on: ubuntu-latest\n"
             "    steps:\n      - {uses: actions/download-artifact@v4, with: {name: one}}\n"
         )
+        files[".github/workflows/crossing.yml"] = _crossing_workflow()
         url = "https://example.test/" + "a" * 200
         files["actions/narrow/action.yml"] = (
             f"name: narrow\ndescription: See {url}\n"
@@ -290,6 +321,7 @@ class BrowserSmokeTests(unittest.TestCase):
         self.assertEqual(len(result["writes"]), 1)
         self.assertIn("- uses: acme/tools/actions/blk@main", result["writes"][0])
         self.assertTrue(result["writes"][0].endswith("second\n"), result["writes"][0])
+        self.assertFalse(result["writes"][0].endswith("\n\n"), result["writes"][0])
         self.assertEqual(result["label"], "Copied")
 
     def test_a_copy_button_has_a_name_that_says_what_it_copies(self):
@@ -336,6 +368,12 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertGreaterEqual(result["markers"], 4)
         self.assertEqual(result["unreachable"], [])
+        self.assertEqual(result["overlaps"], 0)
+
+    def test_markers_of_hand_overs_that_cross_do_not_overlap(self):
+        result = self.run_script("workflows/crossing.html", OVERLAP)
+
+        self.assertGreaterEqual(result["markers"], 4)
         self.assertEqual(result["overlaps"], 0)
 
     def test_a_handoff_marker_opens_a_named_dialog_that_escape_closes(self):
