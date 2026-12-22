@@ -185,13 +185,6 @@ class RequirementsBodyTests(ParamsCase):
             ],
         )
 
-    def test_an_item_only_the_steps_show_says_where_it_comes_from(self):
-        group = self.groups(Requirement(RequirementKind.ENV, "A_B", None))[0]
-
-        self.assertEqual(
-            str(group.description), "Read from the environment by the steps of the action."
-        )
-
     def test_the_sentence_is_rendered_with_its_inline_code_and_escaped(self):
         item = Requirement(RequirementKind.ENV, "A_B", "Needs `A_B` <script>x</script> in the env.")
 

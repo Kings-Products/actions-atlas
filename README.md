@@ -254,19 +254,17 @@ Notes:
 ### Requirements
 
 `actions.<key>.requirements` lists what the caller must provide besides inputs: environment variables
-and `GITHUB_TOKEN` permissions. Precision comes before recall, so only two sources count, and an item
-found in both appears once, with its sentence:
+and `GITHUB_TOKEN` permissions. Precision comes before recall, so they come only from the description:
+a sentence with a need word (`needs`, `requires`, `expects` or `must have`, whole words) that is not
+negated by `no`, `not`, `never`, `neither`, `without`, `nothing`, `none` or `n't` among the three words
+before it or the word after it. What follows the need word, up to the end of its clause (`;`, `, not`,
+`but not`, `, then`, `and sets`, `and exports`, `and writes`, or `that`, `which`, `who`), is read for:
 
-1. **The description.** A sentence that states a need (`needs`, `requires`, `expects` or `must have`,
-   whole words, not negated by `no`, `not`, `never`, `without`, `nothing` or `none` just before or after
-   it) and either names an `UPPER_SNAKE_CASE` variable together with the word `environment` or `env`, or
-   names a permission as `scope: level` (a real `GITHUB_TOKEN` scope, level `read` or `write`, backticks
-   optional). Each item keeps that sentence as `text`, so "A or B" is shown as the author wrote it.
-2. **The steps of a composite action.** A name read as `${{ env.NAME }}` that nothing in the action
-   provides: no step `env:` has it and no step whose script writes to `GITHUB_ENV` mentions it. Names
-   `GITHUB_*`, `RUNNER_*` and `CI`, an expression with a `||` fallback, `if`, `name` and `id` keys are
-   skipped. Only steps up to the first one that calls another action (`uses`, local or external) are
-   read, because that action could have exported the name to the steps after it. `text` is null.
+- an `UPPER_SNAKE_CASE` variable, when the same text also has the word `environment` or `env`;
+- a permission written as `scope: level` (a real `GITHUB_TOKEN` scope, level `read` or `write`,
+  backticks optional).
+
+Each item keeps its whole sentence as `text`, so "A or B" is shown as the author wrote it.
 
 ### Handoff rules
 

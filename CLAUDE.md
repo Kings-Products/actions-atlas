@@ -20,7 +20,7 @@ prints the JSON model, `build` renders the site.
 | `_flow.py` | Decides which downloads take which uploads (`needs` order, tracing of names) and builds a workflow's edges, exits and entries |
 | `_names.py` | Reads a job's `strategy.matrix`, `env` and output names into the literal names a name stands for |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
-| `_requirements.py` | What the caller must provide besides inputs: environment variables and token permissions, from the description and the steps of a composite action |
+| `_requirements.py` | What the caller must provide besides inputs: environment variables and token permissions, from the description |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git |
 | `render/__init__.py` | Renderer API: `build_site`, `SiteOptions`, `Style`, `resolve_ref`, `load_coverage`, `OptionsError` |

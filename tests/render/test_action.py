@@ -151,6 +151,17 @@ class RequirementsSectionTests(SiteCase):
         self.assertNotIn("<img src=x", html)
         self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
 
+    def test_the_section_counts_the_items(self):
+        text = (
+            "name: c\ndescription: 'Needs `contents: read` and `pages: write`.'\n"
+            "runs: {using: node20}\n"
+        )
+
+        page = self.page(text)
+
+        entry = next(e for e in page.find("a") if e.attrs.get("href") == "#a-requirements")
+        self.assertTrue(entry.text.endswith("2"))
+
     def test_an_action_without_requirements_has_no_section(self):
         self.assertNotIn("Requirements", self.page(COMPOSITE).section_titles())
 

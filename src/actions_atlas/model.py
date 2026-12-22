@@ -161,8 +161,8 @@ class Requirement:
     kind: RequirementKind
     name: str
     """The variable name, or `scope: level` for a permission."""
-    text: str | None
-    """The sentence of the description that states it; null when only the steps show it."""
+    text: str
+    """The sentence of the description that states it."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form."""

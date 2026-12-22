@@ -28,7 +28,6 @@ from ._views import (
 TABLE_LIMIT = 15
 GROUP_MIN_SIZE = 3
 GENERAL_GROUP = "General"
-_READ_BY_STEPS = "Read from the environment by the steps of the action."
 _REQUIREMENT_LABELS = {
     RequirementKind.ENV: "Environment variable",
     RequirementKind.PERMISSION: "Token permission",
@@ -158,8 +157,7 @@ def requirements_body(
     """The requirements grouped by the sentence that states them, so it is shown only once."""
     by_sentence: dict[str, list[RequirementItem]] = {}
     for item in requirements:
-        sentence = item.text or _READ_BY_STEPS
-        by_sentence.setdefault(sentence, []).append(
+        by_sentence.setdefault(item.text, []).append(
             RequirementItem(
                 id=dom_id(page_id, "requirement", item.name),
                 name=item.name,
