@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest import mock
 
+from docs import DocsError
 from docs.__main__ import main, prepare
 
 from helpers import RepoCase
@@ -15,7 +16,7 @@ class PrepareTests(RepoCase):
             {
                 "wiki/_Sidebar.md": "- [[Home|Overview]]\n**Reference**\n- [[Command line|CLI]]\n",
                 "wiki/Overview.md": "[cli](CLI)\n",
-                "wiki/CLI.md": "# Command line\n",
+                "wiki/CLI.md": "# Command line\n\nThe options.\n",
             }
         )
 
@@ -26,6 +27,12 @@ class PrepareTests(RepoCase):
         self.assertEqual(index, "[cli](reference/cli.md)\n")
         self.assertIn('nav: [{"Home": "index.md"}, {"Reference": [{"Command line"', config)
         self.assertTrue((self.root / "pages" / "assets" / "docs.css").is_file())
+
+    def test_a_page_without_text_is_refused(self):
+        self.write({"wiki/_Sidebar.md": "- [[Home|Overview]]\n", "wiki/Overview.md": "# Home\n"})
+
+        with self.assertRaisesRegex(DocsError, "Overview.md has no text"):
+            prepare(self.root / "wiki", self.root)
 
 
 class MainTests(RepoCase):

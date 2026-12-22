@@ -45,7 +45,7 @@ def prepare(wiki: Path, build: Path) -> tuple[list[Page], list[Anchor]]:
         The pages of the site and their links to headings.
 
     Raises:
-        DocsError: If the sidebar, a listed page or one of its links is not right.
+        DocsError: If the sidebar, a listed page or one of its links is wrong, or a page is empty.
     """
     pages = read_sidebar(wiki)
     sources = build / "pages"
@@ -55,6 +55,8 @@ def prepare(wiki: Path, build: Path) -> tuple[list[Page], list[Anchor]]:
     anchors: list[Anchor] = []
     for page in pages:
         text = (wiki / f"{page.name}.md").read_text(encoding="utf-8")
+        if not re.search(r"^[^#\s]", text, re.M):
+            raise DocsError(f"{page.name}.md has no text")
         converted, found = convert(text, page, pages)
         anchors += found
         target = sources / page.path

@@ -110,6 +110,10 @@ class ConvertTests(unittest.TestCase):
         with self.assertRaisesRegex(DocsError, "not a page of the sidebar"):
             self.convert("[a](Home)")
 
+    def test_a_link_with_a_title_is_refused(self):
+        with self.assertRaisesRegex(DocsError, "more than its address"):
+            self.convert('[a](Overview "The start")')
+
 
 if __name__ == "__main__":
     unittest.main()

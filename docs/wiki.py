@@ -16,7 +16,7 @@ _ITEM = re.compile(r"^- \[\[([^\]|]+)(?:\|([^\]]+))?\]\]$")
 _TOKEN = re.compile(
     r"(?P<code>^ *(?P<fence>`{3,})[\s\S]*?^ *(?P=fence) *$|`[^`\n]*`)"
     r"|\[\[(?P<title>[^\]|\n]+)(?:\|(?P<page>[^\]\n]+))?\]\]"
-    r"|\]\((?P<address>[^)\s]+)\)",
+    r"|\]\((?P<address>[^)\s]+)(?P<extra>[^)\n]*)\)",
     re.M,
 )
 
@@ -130,7 +130,7 @@ def convert(text: str, page: Page, pages: list[Page]) -> tuple[str, list[Anchor]
         The converted Markdown and the links to headings it holds.
 
     Raises:
-        DocsError: If a link points to something that is not a page of the sidebar.
+        DocsError: If a link points to something that is not a page of the sidebar, or has a title.
     """
     known = {listed.name: listed for listed in pages}
     anchors: list[Anchor] = []
@@ -153,6 +153,8 @@ def convert(text: str, page: Page, pages: list[Page]) -> tuple[str, list[Anchor]
     def replace(match: re.Match) -> str:
         if match["code"]:
             return match[0]
+        if match["extra"]:
+            raise DocsError(f"{page.name}.md has a link with more than its address: {match[0][1:]}")
         if match["address"]:
             return f"]({address_of(match['address'])}"
         name = (match["page"] or match["title"]).strip().replace(" ", "-")

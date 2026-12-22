@@ -61,20 +61,33 @@ and the program that builds the site from the wiki with Zensical.
 | The theme or the build | Edit `docs/` in the pull request |
 
 Each fact lives on one page: link to it instead of repeating it. Link to another page by its wiki
-name, without `.md`, plus `#heading` for a section.
+name, without `.md` and without a link title, plus `#heading` for a section. Images need an `https://`
+address.
 
 ```bash
 pip install -e '.[docs]'
 git clone https://github.com/Kings-Products/actions-atlas.wiki.git ../actions-atlas.wiki
+
+# The wiki branch of your pull request
+git -C ../actions-atlas.wiki switch -c pr-<number>
 
 # Build into build/docs-site with the pages of that folder; without DOCS_WIKI, the published wiki
 DOCS_WIKI=../actions-atlas.wiki python -m docs
 
 # Look at it at http://localhost:8000
 python -m http.server -d build/docs-site
+
+# Commit the text in the wiki folder, then
+git -C ../actions-atlas.wiki push -u origin pr-<number>
 ```
 
-The build also checks the links, the CLI options and the `flow-comment` inputs against the code.
+From a fork you cannot push to the wiki: put the text in the pull request description and a maintainer
+creates the branch.
+
+The build also checks the links, the CLI options and the `flow-comment` inputs against the code. The
+wiki has a single published version, so when a merge into an `epic/**` branch publishes a new option,
+the `Docs` job of a pull request into `main` and the site build from `main` fail until the epic is
+merged.
 
 The site is published by each release. To publish a text or site fix without one, run the
 `site-publish` workflow from `main` (Actions tab, or `gh workflow run site-publish.yml`).

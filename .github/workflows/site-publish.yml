@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Code the site is checked against. Keep main: it differs from the latest release only by [NONE] changes. A release tag builds exactly that release"
+        description: "Code the site is checked against. Keep main: it differs from the latest release only by [NONE] changes. A release tag builds the code of that release with the current wiki pages"
         required: true
         type: string
         default: main
