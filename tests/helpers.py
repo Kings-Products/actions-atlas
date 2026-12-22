@@ -43,3 +43,26 @@ class RepoCase(unittest.TestCase):
 def action(using: str = "composite", steps: str = "", extra: str = "") -> str:
     body = f"  steps:\n{textwrap.indent(textwrap.dedent(steps), '    ')}" if steps else ""
     return f"name: a\nruns:\n  using: {using}\n{body}\n{extra}"
+
+
+class FlowCase(unittest.TestCase):
+    """Reads two versions of a repository's workflows and compares them."""
+
+    def compare(self, base: dict[str, str], head: dict[str, str]):
+        from actions_atlas._flowdiff import diff_models
+
+        models = []
+        for files in (base, head):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            for name, text in files.items():
+                path = Path(tmp.name, ".github", "workflows", name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
+            models.append(read_repository(Path(tmp.name)))
+        return diff_models(models[0], models[1])
+
+    def compare_one(self, base: str, head: str):
+        diffs = self.compare({"w.yml": base}, {"w.yml": head})
+        self.assertEqual(len(diffs), 1)
+        return diffs[0]

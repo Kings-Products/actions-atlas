@@ -35,6 +35,9 @@ actions-atlas build path/to/repo -o site
 
 # Open it straight from disk (no server needed)
 open site/index.html
+
+# Draw the workflows that changed since a git ref, as Mermaid in Markdown
+actions-atlas flow path/to/repo --base origin/main
 ```
 
 ## The `build` command
@@ -299,6 +302,49 @@ Each entry is a folder name, which is skipped at any depth, or a path from the r
 is also a path from the root, so only the top-level `examples` is skipped. An empty list excludes nothing, `.git` is always left
 out, and an entry that is empty, absolute or holds `.` or `..` is a usage error. Only the search for
 `action.yml` files uses the list; the workflows folder is always read.
+
+## The `flow` command
+
+```bash
+actions-atlas flow <repo> --base <git ref> [-o FILE] [--repository owner/name] [--config rules.yml]
+```
+
+Compares the working tree of `<repo>` with the version at `--base` and draws the workflows that changed
+as vertical Mermaid flowcharts in Markdown, ready for a pull request comment. Everything comes from
+the YAML; no model is involved. The output is empty (exit code 0) when no workflow changed. An unknown
+ref, or a folder that is not the root of a git repository, is a usage error (exit code 2).
+
+| What changed | How it is shown |
+|---|---|
+| A workflow added or removed | Every job is drawn as new or removed |
+| A job added or removed | One box, labelled `new` or `removed`; a removed job keeps its old edges, dashed |
+| A job's display name, `needs`, `if`, `runs-on`, called workflow, `with`, `secrets`, `permissions`, `strategy` or environment | One amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `with`, `secrets`, `permissions`, `matrix`, `environment` (`needs: a` and `needs: [a]` are equal) |
+| A workflow's `on` | The workflow is changed and its trigger node is amber, labelled `trigger changed` |
+| A workflow file renamed with the same jobs and triggers | One entry, "renamed from `<old file>`", not a removal plus an addition |
+| A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `with`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
+
+Formatting and comments are not changes. Steps are paired between the two versions by identical
+content, `id`, `name`, action without its version, then by position among what is left (only between
+steps of the same kind), so a version bump is a change and not a removal plus an addition. Workflow-level
+settings other than `on` do not count as changes.
+
+Each diagram starts with the trigger, then one node per job in `needs` order: the name in bold, what it
+does (the called workflow file, the action of a single-step job, or the step count) and the change.
+An edge into a job that needs several others is drawn only from those the others do not already imply (A, B, B needs A: only B), and carries a label only when its target has an `if`: `if released == 'true'` (the `needs.<job>.outputs.` prefix is dropped), on the first incoming edge only. A state is always written in words as well
+as drawn: green stroke for new, amber for changed, red dashed for removed; only strokes are set, so
+the colours read in GitHub's light and dark themes.
+
+Limits: at most 5 workflows are drawn, the rest are listed by name in a `<details>`; a diagram over
+Mermaid's 50,000 characters or 500 edges becomes a list of its changed jobs; the whole output stays
+under GitHub's 65,536-character comment limit.
+
+Trust model: names, conditions and refs are untrusted text. Node ids are generated (`j1`, `j2s1`), text
+only appears inside quoted labels after every character other than letters, digits, spaces and
+`.,/+=:'-` is written as a numeric entity (so no quote, bracket, tag, `%%{` directive, link, mention or
+issue reference survives), and headings use Markdown code spans. The base version is read as git
+objects with the same hardened calls as above: only regular `.yml`/`.yaml` files up to 1 MiB are
+written to a temporary folder, never checked out; symlinks, submodules and paths holding `..` or `.git`
+are skipped, and nothing from the repository is run.
 
 ## Development
 

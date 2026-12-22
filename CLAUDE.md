@@ -21,7 +21,11 @@ prints the JSON model, `build` renders the site.
 | `_names.py` | Reads a job's `strategy.matrix`, `env` and output names into the literal names a name stands for |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
-| `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git |
+| `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git; `git_bytes`, the one hardened git call |
+| `_gitsnapshot.py` | `snapshot`: writes the regular `.yml`/`.yaml` blobs of a git ref into a folder (no checkout, no symlinks, unsafe paths skipped) |
+| `_flowdiff.py` | `diff_models`: compares two models per workflow, job and step (table of tracked fields, ordered step matching) |
+| `_flowdraw.py` | `render_diagram`: one vertical Mermaid flowchart per workflow diff; `escape` is the only way text reaches a label |
+| `_flowreport.py` | `render_comment`: headings, legend, size limits and the list fallbacks of the `flow` output |
 | `render/__init__.py` | Renderer API: `build_site`, `SiteOptions`, `Style`, `resolve_ref`, `load_coverage`, `OptionsError` |
 | `render/_site.py` | `build_site`: renders into a temporary folder, then publishes it |
 | `render/_output.py` | Output-folder safety: refusals, the `.actions-atlas.json` manifest, publishing |

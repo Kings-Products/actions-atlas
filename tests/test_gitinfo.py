@@ -225,3 +225,21 @@ class GitFactsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitBytesTests(unittest.TestCase):
+    def test_a_folder_with_dot_git_is_a_repository_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.assertFalse(gitinfo.is_repository_root(repo))
+            git(repo, "init", "-q")
+
+            self.assertTrue(gitinfo.is_repository_root(repo))
+
+    def test_failing_git_gives_none_and_success_gives_raw_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git(repo, "init", "-q")
+
+            self.assertIsNone(gitinfo.git_bytes(repo, "rev-parse", "--verify", "nope"))
+            self.assertIsInstance(gitinfo.git_bytes(repo, "status", "--porcelain"), bytes)

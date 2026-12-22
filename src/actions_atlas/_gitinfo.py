@@ -99,15 +99,26 @@ def _git_at_root(repo: Path, *args: str) -> str | None:
 
 def _git(repo: Path, *args: str) -> str | None:
     """Run git in `repo` and return its trimmed output, or None when it fails or is missing."""
+    out = git_bytes(repo, *args)
+    return out.decode("utf-8", errors="replace").strip() if out is not None else None
+
+
+def is_repository_root(repo: Path) -> bool:
+    """Whether `repo` is the top folder of a git working tree."""
+    return (repo / ".git").exists()
+
+
+def git_bytes(repo: Path, *args: str, stdin: bytes | None = None) -> bytes | None:
+    """Run git in `repo` with the safe options and return its raw output, or None on failure."""
     try:
         done = subprocess.run(
             ["git", *_SAFE_OPTIONS, "-C", str(repo), *args],
             capture_output=True,
-            text=True,
             check=False,
+            input=stdin,
             env={**os.environ, **_SAFE_ENVIRONMENT},
             timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    return done.stdout if done.returncode == 0 else None

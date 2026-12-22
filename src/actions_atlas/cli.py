@@ -6,10 +6,14 @@ import json
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__, _gitinfo
+from ._flowdiff import diff_models
+from ._flowreport import render_comment
+from ._gitsnapshot import RefError, snapshot
 from ._rules import ConfigError
 from .model import Model
 from .reader import read_repository
@@ -48,6 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
     inspect = subcommands.add_parser("inspect", help="print the model of a repository as JSON")
     _add_read_arguments(inspect)
     inspect.add_argument("-o", "--output", type=Path, help="write the JSON here instead of stdout")
+
+    flow = subcommands.add_parser(
+        "flow", help="draw the workflows that changed since a git ref as Mermaid, as Markdown"
+    )
+    _add_read_arguments(flow)
+    flow.add_argument("--base", required=True, help="git ref of the version to compare against")
+    flow.add_argument("-o", "--output", type=Path, help="write the Markdown here instead of stdout")
     return parser
 
 
@@ -109,6 +120,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "inspect":
         return _inspect(args.repo, args.output, args.repository, args.config)
+    if args.command == "flow":
+        return _flow(args)
     return _build(args)
 
 
@@ -174,12 +187,25 @@ def _report_unknown_coverage(model: Model, coverage: dict[str, int]) -> None:
         )
 
 
-def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
-    """Print or save the JSON model of `repo`."""
-    model = _read_model(repo, repository, config)
-    if model is None:
+def _flow(args: argparse.Namespace) -> int:
+    """Compare the working tree with `--base` and write the Markdown of the changed workflows."""
+    head = _read_model(args.repo, args.repository, args.config)
+    if head is None:
         return USAGE_EXIT_CODE
-    text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n"
+    with tempfile.TemporaryDirectory(prefix="actions-atlas-base-") as folder:
+        try:
+            snapshot(args.repo, args.base, Path(folder))
+        except RefError as error:
+            print(f"actions-atlas: {error}", file=sys.stderr)
+            return USAGE_EXIT_CODE
+        base = _read_model(Path(folder), None, None)
+    if base is None:
+        return USAGE_EXIT_CODE
+    return _write_text(render_comment(diff_models(base, head)), args.output)
+
+
+def _write_text(text: str, output: Path | None) -> int:
+    """Write `text` to `output` or stdout and return the exit code."""
     try:
         if output:
             output.write_text(text, encoding="utf-8")
@@ -192,6 +218,15 @@ def _inspect(repo: Path, output: Path | None, repository: str | None, config: Pa
         print(f"actions-atlas: cannot write {output or 'stdout'}: {error}", file=sys.stderr)
         return WRITE_ERROR_EXIT_CODE
     return 0
+
+
+def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
+    """Print or save the JSON model of `repo`."""
+    model = _read_model(repo, repository, config)
+    if model is None:
+        return USAGE_EXIT_CODE
+    text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n"
+    return _write_text(text, output)
 
 
 def _write_stdout(text: str) -> None:
