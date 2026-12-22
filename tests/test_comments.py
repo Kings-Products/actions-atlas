@@ -8,6 +8,106 @@ def comment(text: str) -> str | None:
     return leading_comment(textwrap.dedent(text).lstrip("\n"))
 
 
+APACHE = """\
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""
+ASF = """\
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.
+"""
+MIT = """\
+# Copyright (c) 2024 Someone
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction.
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED.
+"""
+BSD = """\
+# Copyright (c) 2024, Someone
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice.
+#
+# Neither the name of the copyright holder nor the names of its contributors
+# may be used to endorse or promote products.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS".
+"""
+GPL = """\
+# This file is part of Foo.
+#
+# Foo is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License.
+#
+# Foo is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY.
+#
+# You should have received a copy of the GNU General Public License
+# along with Foo.  If not, see <https://www.gnu.org/licenses/>.
+"""
+
+
+class LicenceHeaderTests(unittest.TestCase):
+    def test_a_complete_licence_header_is_not_a_description(self):
+        for header in (APACHE, ASF, MIT, BSD, GPL):
+            with self.subTest(header.splitlines()[0]):
+                self.assertIsNone(comment(header + "\non: push\n"))
+
+    def test_the_description_after_name_is_found_behind_a_licence_header(self):
+        for header in (APACHE, ASF, MIT, BSD, GPL):
+            with self.subTest(header.splitlines()[0]):
+                text = header + "\nname: w\n\n# Real description.\non: push\n"
+
+                self.assertEqual(comment(text), "Real description.")
+
+    def test_a_description_after_a_licence_header_in_the_same_block_is_kept(self):
+        for header in (APACHE, MIT):
+            with self.subTest(header.splitlines()[0]):
+                text = header + "#\n# Real description.\non: push\n"
+
+                self.assertEqual(comment(text), "Real description.")
+
+    def test_a_description_that_starts_with_the_word_copyright_is_kept(self):
+        self.assertEqual(
+            comment("# Copyright Check runs on every PR.\non: push\n"),
+            "Copyright Check runs on every PR.",
+        )
+
+    def test_a_bare_symbol_notice_is_dropped(self):
+        for notice in ("(c) 2024 Foo", "© 2024 Foo", "All rights reserved."):
+            with self.subTest(notice):
+                self.assertIsNone(comment(f"# {notice}\non: push\n"))
+
+
 class LeadingCommentTests(unittest.TestCase):
     def test_the_block_before_the_first_key_is_the_description(self):
         text = """
@@ -76,8 +176,11 @@ class LeadingCommentTests(unittest.TestCase):
         for notice in (
             "Copyright (c) 2024 Someone",
             "Copyright © 2024 Someone",
-            "Copyright Someone Inc.",
             "SPDX-License-Identifier: MIT",
+            "You may obtain a copy of the License at",
+            "you may not use this file except in compliance with the License.",
+            "Permission is hereby granted, free of charge, to any person.",
+            "Foo is free software: you can redistribute it.",
             "Licensed to the Apache Software Foundation (ASF) under one or more agreements.",
             "This file is licensed under the MIT licence.",
             "Unless required by applicable law or agreed to in writing, software is provided as is.",
