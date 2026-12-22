@@ -228,6 +228,60 @@ class EscapingTests(SiteCase):
         self.assertEqual(len(rows), 3)
 
 
+class EveryPayloadSpotTests(SiteCase):
+    """Repository text in the places the other hostile tests never reach."""
+
+    BREAKOUT = "</script><img src=x onerror=alert(1)>\"'><b id=pwned>"
+
+    def site(self) -> Path:
+        h = json.dumps(self.BREAKOUT)
+        return self.build(
+            {
+                "actions/a/action.yml": (
+                    f"name: {h}\ndescription: {h}\nbranding: {{icon: {h}, color: {h}}}\n"
+                    f"inputs:\n  old: {{description: {h}, deprecationMessage: {h}, required: true}}\n"
+                    f"outputs:\n  {h}: {{description: {h}, value: {h}}}\n"
+                    "runs: {using: composite, steps: [{id: s, run: x}]}\n"
+                ),
+                ".github/workflows/w.yml": (
+                    f"name: {h}\non:\n  workflow_call:\n    secrets:\n      {h}: {{description: {h}}}\n"
+                    f"    outputs:\n      {h}: {{description: {h}, value: {h}}}\n"
+                    f"permissions: {{contents: {h}}}\nenv: {{{h}: {h}}}\n"
+                    f"jobs:\n  first:\n    runs-on: {h}\n    environment: {h}\n"
+                    f"    strategy: {{matrix: {{{h}: [{h}]}}}}\n"
+                    f"    outputs: {{{h}: {h}}}\n    steps: [{{uses: {h}, with: {{{h}: {h}}}}}]\n"
+                    f"  second:\n    needs: first\n    uses: {h}\n    with: {{{h}: {h}}}\n"
+                    f"    secrets: {{{h}: {h}}}\n"
+                ),
+            }
+        )
+
+    def test_no_page_gains_an_element_from_repository_text(self):
+        site = self.site()
+
+        for path in iter_html(site):
+            page = read_page(site, str(path.relative_to(site)))
+            self.assertEqual([e for e in page.elements if e.attrs.get("id") == "pwned"], [], path)
+            self.assertEqual([e for e in page.elements if e.tag == "img"], [], path)
+            self.assertEqual([e for e in page.elements if "onerror" in e.attrs], [], path)
+
+    def test_the_graph_data_cannot_close_its_script_element(self):
+        site = self.site()
+
+        text = (site / "workflows" / "w.html").read_text(encoding="utf-8")
+
+        self.assertEqual(text.count("</script>"), text.count("<script"))
+
+    def test_every_page_still_loads_exactly_the_one_site_script(self):
+        site = self.site()
+
+        for path in iter_html(site):
+            page = read_page(site, str(path.relative_to(site)))
+            self.assertEqual(
+                len([e for e in page.elements if e.tag == "script" and "src" in e.attrs]), 1, path
+            )
+
+
 class UrlTests(SiteCase):
     def hostile_urls(self) -> Path:
         return self.build(

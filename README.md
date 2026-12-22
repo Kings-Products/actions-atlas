@@ -46,8 +46,8 @@ actions-atlas build <repo> -o <folder> [--repository owner/name] [--config rules
 |---|---|
 | `-o`, `--output` | Folder to write the site into (required): missing, empty, or holding an earlier build; see "The output folder" below |
 | `--repository`, `--config` | Same as `inspect` |
-| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y`, else the version tag, else the default branch of the clone, else `main` |
-| `--coverage` | JSON file with test coverage per action; see below |
+| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y` and the tag `vN` exists, else the version tag, else the default branch of the clone, else `main`. "View source" links are written only when the remote is on github.com or unknown |
+| `--coverage` | JSON file with test coverage per action; see below. A key that is not an action warns on stderr |
 | `--style` | `default`, or the path of a CSS file loaded after the built-in sheet; see below |
 | `--embed` | Pages without sidebar and theme toggle (content and "On this page" stay), for an iframe |
 | `--base-url` | Make every link absolute under this URL. Relative links already work from `file://` and any sub-path, so leave it out unless a consumer needs absolute links |
@@ -78,6 +78,8 @@ A build never deletes anything it did not write.
 - The output may not be the repository folder or one of its parents, nor a folder that holds a file
   the build reads (an action, a workflow, the rules file, the coverage file): exit code 2, nothing
   touched. A folder inside the repository that holds none of them, such as `docs/site`, is fine.
+
+Files the reader leaves out (`skipped`) are listed on stderr, one `actions-atlas: skipped <path>: <reason>` line each.
 
 ### Coverage file
 
