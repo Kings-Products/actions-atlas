@@ -121,6 +121,21 @@ class ActionDiscoveryTests(RepoCase):
 
         self.assertEqual(list(found.actions), ["actions"])
 
+    def test_a_runs_using_with_surrounding_spaces_is_trimmed(self):
+        found = self.discover({"a/action.yml": "runs: {using: ' composite '}\n"})
+
+        action_ = found.actions["a"]
+        self.assertEqual((action_.type, action_.using), (ActionType.COMPOSITE, "composite"))
+        self.assertEqual(action_.runs["using"], " composite ")
+
+    def test_a_blank_runs_using_is_missing(self):
+        found = self.discover({"a/action.yml": "runs: {using: '  '}\n"})
+
+        self.assertEqual(
+            [(item.path, item.reason) for item in found.skipped],
+            [("a/action.yml", "missing runs.using")],
+        )
+
     def test_the_type_follows_runs_using(self):
         found = self.discover(
             {
