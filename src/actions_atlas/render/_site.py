@@ -10,7 +10,7 @@ from jinja2 import Environment
 
 from ..model import Model
 from ._action import build_action_page
-from ._assets import SITE_JS, resolve_style, write_assets
+from ._assets import FAVICON, SITE_JS, resolve_style, write_assets
 from ._catalog import build_catalog
 from ._context import SiteContext
 from ._environment import create_environment
@@ -56,6 +56,7 @@ class _SiteWriter:
             title=f"{title} — {ctx.site_name}",
             stylesheets=[links.asset(name) for name in self._stylesheets],
             script=links.asset(SITE_JS),
+            icon=links.asset(FAVICON),
             sidebar=None if ctx.options.embed else build_sidebar(ctx, links, current),
             embed=ctx.options.embed,
         )

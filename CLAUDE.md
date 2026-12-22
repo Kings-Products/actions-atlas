@@ -34,7 +34,7 @@ prints the JSON model, `build` renders the site.
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
 | `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
 | `templates/` | `base.html`, one template per page type, `partials/` (macros, sprite) and `sections/` (one per section kind) |
-| `static/` | `site.css` (tokens first, labelled sections) and `site.js` (small named functions) |
+| `static/` | `site.css` (tokens first, labelled sections), `site.js` (small named functions) and `favicon.svg` |
 
 A leading underscore marks a module that is not public API. Tests mirror `src/`: `tests/test_<module>.py`
 (without the underscore) covers `src/actions_atlas/[_]<module>.py`, and `tests/render/test_<module>.py`

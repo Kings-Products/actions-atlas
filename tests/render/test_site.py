@@ -41,12 +41,12 @@ class PageSetTests(SiteCase):
             ],
         )
 
-    def test_the_site_ships_one_stylesheet_and_one_script(self):
+    def test_the_site_ships_one_stylesheet_one_script_and_one_icon(self):
         site = self.build(FULL_FILES)
 
         assets = sorted(p.name for p in (site / "assets").iterdir())
 
-        self.assertEqual(assets, ["site.css", "site.js"])
+        self.assertEqual(assets, ["favicon.svg", "site.css", "site.js"])
 
     def test_a_pages_marker_file_keeps_github_pages_from_ignoring_folders(self):
         site = self.build(FULL_FILES)
@@ -411,6 +411,16 @@ class BaseUrlTests(SiteCase):
 
         self.assertIn("https://host.test/docs/assets/site.css", hrefs)
         self.assertIn("https://host.test/docs/actions/build.html", hrefs)
+        self.assertIn("https://host.test/docs/assets/favicon.svg", hrefs)
+
+    def test_a_nested_page_links_the_icon_relatively_with_or_without_the_sidebar(self):
+        for embed in (False, True):
+            with self.subTest(embed=embed):
+                site = self.build(FULL_FILES, embed=embed)
+
+                icon = read_page(site, "actions/git/tag.html").find("link", rel="icon")[0]
+
+                self.assertEqual(icon.attrs["href"], "../../assets/favicon.svg")
 
 
 class StyleTests(SiteCase):

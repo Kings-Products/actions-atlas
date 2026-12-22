@@ -130,11 +130,10 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
             )
         )
     if workflow.jobs:
-        single = len(workflow.jobs) == 1
         sections.append(
             Section(
                 f"{PAGE_ID}-graph",
-                "Job" if single else "Graph",
+                "Graph",
                 SectionKind.GRAPH,
                 graph_body(ctx, links, PAGE_ID, key),
                 len(workflow.jobs),

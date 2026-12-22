@@ -1,5 +1,7 @@
 # Actions Atlas
 
+<p align="center"><img width="380" src="./docs/logo.svg" alt="Actions Atlas"/></p>
+
 ![Language](https://img.shields.io/badge/language-Python-blue?logo=python)
 [![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](./LICENSE)
 

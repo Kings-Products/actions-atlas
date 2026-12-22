@@ -578,5 +578,6 @@ class PageShell:
     title: str
     stylesheets: list[str] = field(default_factory=list)
     script: str = ""
+    icon: str = ""
     sidebar: Sidebar | None = None
     embed: bool = False

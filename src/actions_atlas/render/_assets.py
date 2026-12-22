@@ -1,4 +1,4 @@
-"""The static files of the site: script, default sheet and an optional custom sheet."""
+"""The static files of the site: script, icon, default sheet and an optional custom sheet."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from ._options import OptionsError, Style
 
 SITE_CSS = "site.css"
 SITE_JS = "site.js"
+FAVICON = "favicon.svg"
 STYLE_CSS = "style.css"
 
 
@@ -43,7 +44,7 @@ def write_assets(output: Path, custom_style: Path | None) -> list[str]:
     target = output / ASSETS_DIR
     target.mkdir(parents=True, exist_ok=True)
     static = files("actions_atlas").joinpath("static")
-    for name in (SITE_CSS, SITE_JS):
+    for name in (SITE_CSS, SITE_JS, FAVICON):
         (target / name).write_bytes(static.joinpath(name).read_bytes())
     sheets = [SITE_CSS]
     if custom_style is not None:

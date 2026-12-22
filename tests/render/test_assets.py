@@ -86,12 +86,13 @@ class WriteAssetsTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.output = Path(tmp.name) / "site"
 
-    def test_the_script_and_the_sheet_are_written_into_a_new_assets_folder(self):
+    def test_the_script_the_sheet_and_the_icon_are_written_into_a_new_assets_folder(self):
         sheets = write_assets(self.output, None)
 
         self.assertEqual(sheets, ["site.css"])
         self.assertEqual(
-            sorted(p.name for p in (self.output / "assets").iterdir()), ["site.css", "site.js"]
+            sorted(p.name for p in (self.output / "assets").iterdir()),
+            ["favicon.svg", "site.css", "site.js"],
         )
 
     def test_the_default_sheet_is_the_packaged_one_byte_for_byte(self):
