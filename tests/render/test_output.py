@@ -531,14 +531,14 @@ class OutputFolderTests(SiteCase):
         self.assertEqual(self.snapshot(self.out), before)
 
     def test_a_page_with_a_very_long_name_is_written(self):
-        name = "x" * 238
+        name = "x" * 245
         (self.root / "actions" / name).mkdir()
         (self.root / "actions" / name / "action.yml").write_text(self.ACTION, encoding="utf-8")
         self.model = self.read(repository="acme/tools")
 
         self.render()
 
-        self.assertEqual(len(f"{name}.html"), 243)
+        self.assertEqual(len(f"{name}.html"), 250)
         self.assertTrue((self.out / "actions" / f"{name}.html").is_file())
 
     def test_a_temporary_file_left_by_a_killed_build_is_removed_by_the_next_one(self):
