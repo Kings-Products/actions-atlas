@@ -167,6 +167,18 @@ out.width = frame.clientWidth;
 out.scroll = frame.contentDocument.documentElement.scrollWidth;
 """
 
+POPOVER_TEXT = r"""
+await wait(800);
+const mark = document.querySelector('button.hmark');
+mark.click();
+await wait(100);
+const pop = document.querySelector('.gpop');
+out.open = !pop.hidden;
+out.images = pop.querySelectorAll('img').length;
+out.pwned = window.pwned === 1;
+out.text = pop.textContent;
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
@@ -185,6 +197,13 @@ class BrowserSmokeTests(unittest.TestCase):
         files["actions/blk/action.yml"] = (
             "name: blk\ninputs:\n  script:\n    required: true\n    default: |\n"
             "      first\n      second\nruns: {using: composite, steps: []}\n"
+        )
+        files[".github/workflows/hostile.yml"] = (
+            "on: push\njobs:\n"
+            '  "x<img/src=1/onerror=window.pwned=1>":\n    runs-on: ubuntu-latest\n    steps:\n'
+            "      - {uses: actions/upload-artifact@v4, with: {name: one, path: o}}\n"
+            "  y:\n    needs: ['x<img/src=1/onerror=window.pwned=1>']\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - {uses: actions/download-artifact@v4, with: {name: one}}\n"
         )
         url = "https://example.test/" + "a" * 200
         files["actions/narrow/action.yml"] = (
@@ -250,6 +269,14 @@ class BrowserSmokeTests(unittest.TestCase):
 
                 self.assertEqual(result["width"], 390)
                 self.assertLessEqual(result["scroll"], 390)
+
+    def test_a_job_name_in_the_handoff_dialog_is_text_and_never_markup(self):
+        result = self.run_script("workflows/hostile.html", POPOVER_TEXT)
+
+        self.assertTrue(result["open"])
+        self.assertEqual(result["images"], 0)
+        self.assertFalse(result["pwned"])
+        self.assertIn("x<img/src=1/onerror=window.pwned=1>", result["text"])
 
     def test_one_missing_word_is_enough_to_hide_a_row(self):
         result = self.run_script("index.html", CATALOG)

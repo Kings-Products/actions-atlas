@@ -251,6 +251,48 @@ class GraphPageTests(SiteCase):
         head = read_page(site, "workflows/w.html").find("a", cls="jobc-head")[0]
         self.assertEqual(head.attrs["href"], "../actions/build.html")
 
+    ARTIFACTS = (
+        "on: push\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - {uses: actions/upload-artifact@v4, with: {name: made, path: o}}\n"
+        "      - {uses: actions/upload-artifact@v4, with: {name: lost, path: o}}\n"
+        "  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - {uses: actions/download-artifact@v4, with: {name: made}}\n"
+        "      - run: curl https://example.test/file\n"
+    )
+    OUTSIDE = "handoffs:\n  - {run: curl, role: entry, kind: download, name: fetched}\n"
+
+    def test_the_legend_names_files_that_come_from_outside_and_leave_the_workflow(self):
+        site = self.build(
+            {".github/workflows/w.yml": self.ARTIFACTS, "actions-atlas.yml": self.OUTSIDE}
+        )
+
+        text = read_page(site, "workflows/w.html").text()
+
+        self.assertIn("comes from outside the run", text)
+        self.assertIn("leaves the workflow", text)
+
+    def test_the_legend_omits_outside_and_leaving_files_when_there_are_none(self):
+        text = self.graph("on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: []}\n").text()
+
+        self.assertNotIn("comes from outside the run", text)
+        self.assertNotIn("leaves the workflow", text)
+
+    def test_a_card_lists_what_it_receives_and_what_it_passes_on(self):
+        text = self.graph(self.ARTIFACTS).text()
+
+        self.assertIn("passes on to b made", text)
+        self.assertIn("receives from a made", text)
+
+    def test_the_graph_keeps_a_lane_below_the_cards_for_each_file_that_enters_or_leaves(self):
+        site = self.build(
+            {".github/workflows/w.yml": self.ARTIFACTS, "actions-atlas.yml": self.OUTSIDE}
+        )
+
+        html = (site / "workflows/w.html").read_text(encoding="utf-8")
+
+        self.assertRegex(html, r"--pad-bottom: (2[6-9]|[3-9]\d)px")
+
     def test_a_job_that_uses_a_local_action_is_announced_as_an_action(self):
         site = self.build(
             {
