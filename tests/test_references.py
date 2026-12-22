@@ -1,8 +1,8 @@
 import subprocess
 import unittest
 
-from actions_atlas import read_repository
-from actions_atlas._references import Reference, RefKind, Resolver, iter_uses, local_path
+from actions_atlas import RefKind, read_repository
+from actions_atlas._references import Reference, Resolver, iter_uses, local_path
 from helpers import RepoCase, action
 
 
@@ -16,6 +16,18 @@ def steps(*uses: str) -> str:
 
 
 class LocalPathTests(unittest.TestCase):
+    def test_a_reference_is_read_back_from_its_text(self):
+        for reference in (
+            Reference(RefKind.ACTION, "git/publish"),
+            Reference(RefKind.WORKFLOW, "a:b"),
+        ):
+            with self.subTest(reference):
+                self.assertEqual(Reference.parse(str(reference)), reference)
+
+    def test_text_with_an_unknown_kind_is_not_a_reference(self):
+        with self.assertRaises(ValueError):
+            Reference.parse("job:x")
+
     def test_relative_forms_are_normalised(self):
         self.assertEqual(local_path("./actions/x", None), "actions/x")
         self.assertEqual(local_path("./actions/x/", None), "actions/x")

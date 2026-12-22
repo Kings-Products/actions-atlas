@@ -1,6 +1,8 @@
 import json
 import unittest
 
+import yaml
+
 from actions_atlas import (
     Action,
     ActionType,
@@ -9,6 +11,7 @@ from actions_atlas import (
     HandoffKind,
     Handoffs,
     Model,
+    RefKind,
     Role,
     RunnerOs,
     Skipped,
@@ -34,9 +37,14 @@ class EnumTests(unittest.TestCase):
             [member.value for member in HandoffKind], ["run-artifact", "release-asset", "pages"]
         )
 
-    def test_role_and_skipped_kind_values_are_the_names_in_the_json(self):
+    def test_role_values_are_the_names_in_the_json(self):
         self.assertEqual([member.value for member in Role], ["exit", "entry"])
+
+    def test_skipped_kind_values_are_the_names_in_the_json(self):
         self.assertEqual([member.value for member in SkippedKind], ["action", "workflow"])
+
+    def test_ref_kind_values_are_the_names_in_the_json(self):
+        self.assertEqual([member.value for member in RefKind], ["action", "workflow"])
 
     def test_a_member_equals_its_text(self):
         self.assertEqual(RunnerOs.LINUX, "linux")
@@ -127,6 +135,66 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(dumped["workflows"]["w"]["os"], ["linux"])
 
 
+class PlainDumpTests(unittest.TestCase):
+    def model(self) -> Model:
+        workflow = _workflow()
+        workflow.os = [RunnerOs.LINUX]
+        workflow.jobs = {"b": {"runs-on": "ubuntu-latest", "steps": [{"run": "x"}]}}
+        workflow.job_os = {"b": RunnerOs.LINUX}
+        workflow.handoffs = Handoffs(
+            exits=[Handoff("b", HandoffKind.RUN_ARTIFACT, "n", "step")],
+        )
+        action = Action(
+            "n", "d", {"i": {}}, {}, {"using": "node20"}, ActionType.NODE, "node20", "a"
+        )
+        return Model(
+            "o/r",
+            None,
+            None,
+            actions={"a": action},
+            workflows={"w": workflow},
+            used_by={"action:a": ["workflow:w"]},
+            skipped=[Skipped("x.yml", SkippedKind.WORKFLOW, "r")],
+        )
+
+    def test_the_dump_holds_only_plain_strings_not_enum_members(self):
+        dumped = self.model().to_dict()
+
+        self.assertIs(type(dumped["workflows"]["w"]["os"][0]), str)
+        self.assertIs(type(dumped["workflows"]["w"]["jobs"]["b"]["os"]), str)
+        self.assertIs(type(dumped["workflows"]["w"]["handoffs"]["exits"][0]["kind"]), str)
+        self.assertIs(type(dumped["actions"]["a"]["type"]), str)
+        self.assertIs(type(dumped["skipped"][0]["kind"]), str)
+
+    def test_the_dump_can_be_written_by_a_yaml_safe_dumper(self):
+        text = yaml.safe_dump(self.model().to_dict())
+
+        self.assertEqual(yaml.safe_load(text)["workflows"]["w"]["jobs"]["b"]["os"], "linux")
+
+    def test_changing_the_dump_does_not_change_the_model(self):
+        model = self.model()
+
+        dumped = model.to_dict()
+        dumped["workflows"]["w"]["jobs"]["b"]["steps"].append("x")
+        dumped["workflows"]["w"]["jobs"]["b"]["runs-on"] = "changed"
+        dumped["actions"]["a"]["inputs"]["new"] = {}
+        dumped["used_by"]["action:a"].append("workflow:z")
+
+        self.assertEqual(
+            model.workflows["w"].jobs["b"], {"runs-on": "ubuntu-latest", "steps": [{"run": "x"}]}
+        )
+        self.assertEqual(model.actions["a"].inputs, {"i": {}})
+        self.assertEqual(model.used_by, {"action:a": ["workflow:w"]})
+
+    def test_each_job_shows_its_system_without_the_model_holding_it_in_the_job(self):
+        model = self.model()
+
+        dumped = model.to_dict()
+
+        self.assertEqual(dumped["workflows"]["w"]["jobs"]["b"]["os"], "linux")
+        self.assertNotIn("os", model.workflows["w"].jobs["b"])
+
+
 def _workflow() -> Workflow:
     return Workflow(
         name=None,
@@ -137,6 +205,7 @@ def _workflow() -> Workflow:
         permissions=None,
         concurrency=None,
         jobs={},
+        job_os={},
         source="w.yml",
         leading_comment=None,
     )

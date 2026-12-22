@@ -2,9 +2,11 @@
 
 Everything the reader derives is a dataclass or an enum. Raw YAML content that is passed through
 untouched (jobs, steps, inputs as written in the file) stays in plain mappings, aliased as
-`YamlMapping`. `Model.to_dict` gives the JSON-ready form; enum members serialise as their value.
+`YamlMapping`. `Model.to_dict` gives the JSON-ready form: plain strings, numbers, lists and
+mappings that are copies, so the result can be dumped by any serialiser and changed freely.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, TypeAlias
@@ -25,6 +27,13 @@ class RunnerOs(StrEnum):
     """The job runs no machine of its own: it calls a reusable workflow or declares no runner."""
     UNKNOWN = "unknown"
     """A label that names no known system, such as a self-hosted pool."""
+
+
+class RefKind(StrEnum):
+    """What a local reference (a `used_by` key or value) points at."""
+
+    ACTION = "action"
+    WORKFLOW = "workflow"
 
 
 class ActionType(StrEnum):
@@ -98,7 +107,7 @@ class Handoff:
         """Return the JSON-ready form; `if` is present only when the step has a condition."""
         row: dict[str, Any] = {
             "job": self.job,
-            "kind": self.kind,
+            "kind": str(self.kind),
             "name": self.name,
             "via": self.via,
         }
@@ -144,10 +153,10 @@ class Action:
         return {
             "name": self.name,
             "description": self.description,
-            "inputs": self.inputs,
-            "outputs": self.outputs,
-            "runs": self.runs,
-            "type": self.type,
+            "inputs": deepcopy(self.inputs),
+            "outputs": deepcopy(self.outputs),
+            "runs": deepcopy(self.runs),
+            "type": str(self.type),
             "using": self.using,
             "source": self.source,
         }
@@ -167,22 +176,27 @@ class Workflow:
     permissions: Any
     concurrency: Any
     jobs: dict[str, YamlMapping]
-    """Each job as written, plus an `os` entry holding its `RunnerOs`."""
+    """Each job as written."""
+    job_os: dict[str, RunnerOs]
+    """The system of each job, by job id; the JSON shows it as an `os` entry of the job."""
     source: str
     leading_comment: str | None
     handoffs: Handoffs = field(default_factory=Handoffs)
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form."""
+        """Return the JSON-ready form; each job gets its system under `os`."""
         return {
             "name": self.name,
-            "on": self.on,
-            "triggers": self.triggers,
+            "on": deepcopy(self.on),
+            "triggers": list(self.triggers),
             "reusable": self.reusable,
-            "os": self.os,
-            "permissions": self.permissions,
-            "concurrency": self.concurrency,
-            "jobs": self.jobs,
+            "os": [str(system) for system in self.os],
+            "permissions": deepcopy(self.permissions),
+            "concurrency": deepcopy(self.concurrency),
+            "jobs": {
+                job_id: {**deepcopy(job), "os": str(self.job_os[job_id])}
+                for job_id, job in self.jobs.items()
+            },
             "source": self.source,
             "leading_comment": self.leading_comment,
             "handoffs": self.handoffs.to_dict(),
@@ -199,7 +213,7 @@ class Skipped:
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form."""
-        return {"path": self.path, "kind": self.kind, "reason": self.reason}
+        return {"path": self.path, "kind": str(self.kind), "reason": self.reason}
 
 
 @dataclass(slots=True)
@@ -224,6 +238,6 @@ class Model:
             "ref": self.ref,
             "actions": {key: action.to_dict() for key, action in self.actions.items()},
             "workflows": {key: workflow.to_dict() for key, workflow in self.workflows.items()},
-            "used_by": self.used_by,
+            "used_by": {target: list(users) for target, users in self.used_by.items()},
             "skipped": [item.to_dict() for item in self.skipped],
         }

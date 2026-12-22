@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -23,6 +24,7 @@ from .model import (
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "__tests__", "fixtures", "testdata"})
 ACTION_FILE_NAMES = ("action.yml", "action.yaml")
 ACTION_ROOTS = (("actions",), (".github", "actions"))
+WORKFLOW_SUFFIXES = (".yml", ".yaml")
 
 _NODE_USING = re.compile(r"node\d*")
 _EXPRESSION = "${{"
@@ -62,13 +64,17 @@ def find_action_files(root: Path) -> list[Path]:
 
 
 def find_workflow_files(root: Path) -> list[Path]:
-    """Return the YAML files directly inside `.github/workflows`, sorted."""
+    """Return the YAML files directly inside `.github/workflows`, sorted.
+
+    When both spellings of a name exist, the `.yml` file comes first.
+    """
     folder = root / WORKFLOWS_DIR
     if not folder.is_dir():
         return []
-    return sorted(
-        path for path in folder.iterdir() if path.is_file() and path.suffix in (".yml", ".yaml")
-    )
+    found = [
+        path for path in folder.iterdir() if path.is_file() and path.suffix in WORKFLOW_SUFFIXES
+    ]
+    return sorted(found, key=lambda path: (path.stem, path.suffix != ".yml"))
 
 
 def action_key(relative_dir: PurePosixPath) -> str:
@@ -129,20 +135,21 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
         text: The raw file content, where the leading comment is read from.
         source: Path of the file from the repository root.
     """
-    # YAML 1.1 reads the key `on` as the boolean True.
-    on = jsonable(data["on"] if "on" in data else data.get(True))
     data = jsonable(data)
-    jobs = _build_jobs(data.get("jobs"))
+    on = data.get("on")
+    jobs = _job_mappings(data.get("jobs"))
+    job_os = {job_id: runner_os(job) for job_id, job in jobs.items()}
     triggers = trigger_names(on)
     return Workflow(
         name=_text(data.get("name")),
         on=on,
         triggers=triggers,
         reusable="workflow_call" in triggers,
-        os=list(dict.fromkeys(job["os"] for job in jobs.values())),
+        os=list(dict.fromkeys(job_os.values())),
         permissions=data.get("permissions"),
         concurrency=data.get("concurrency"),
         jobs=jobs,
+        job_os=job_os,
         source=source,
         leading_comment=leading_comment(text),
     )
@@ -160,11 +167,9 @@ def trigger_names(on: Any) -> list[str]:
 def runner_os(job: YamlMapping) -> RunnerOs:
     """Infer the operating system of a job from its `runs-on` labels.
 
-    A job that calls a reusable workflow, or declares no runner, has no system of its own. The
-    first label that names Windows, macOS or Linux wins.
+    A job that declares no runner (such as one that calls a reusable workflow) has no system of its
+    own. The first label that names Windows, macOS or Linux wins.
     """
-    if "uses" in job:
-        return RunnerOs.NONE
     declared = job.get("runs-on")
     labels = _runner_labels(declared)
     if not labels:
@@ -182,52 +187,87 @@ def runner_os(job: YamlMapping) -> RunnerOs:
 
 
 def _discover_actions(root: Path) -> tuple[dict[str, Action], list[Skipped]]:
-    """Read the action files; two files that map to one key are both kept when they can be."""
-    actions: dict[str, Action] = {}
+    """Read the action files and give each action a key."""
+    found: dict[PurePosixPath, Action] = {}
     skipped: list[Skipped] = []
+    claimed: dict[PurePosixPath, str] = {}
     for path in find_action_files(root):
         source = path.relative_to(root).as_posix()
         folder = PurePosixPath(source).parent
         try:
-            data, _ = load_mapping(path)
-            action = build_action(data, source)
-            actions[_free_key(actions, action_key(folder), folder, source)] = action
+            if folder in claimed:
+                raise ParseError(f"same folder as {claimed[folder]}")
+            claimed[folder] = source
+            found[folder] = _read_action(path, source)
         except ParseError as error:
             skipped.append(Skipped(source, SkippedKind.ACTION, str(error)))
-    return actions, skipped
+    actions, collided = _assign_keys(found)
+    return actions, skipped + collided
 
 
-def _free_key(actions: dict[str, Action], key: str, folder: PurePosixPath, source: str) -> str:
-    """Return the key an action can be stored under.
+def _read_action(path: Path, source: str) -> Action:
+    """Parse one action file; anything unexpected is reported as a `ParseError`."""
+    try:
+        data, _ = load_mapping(path)
+        return build_action(data, source)
+    except ParseError:
+        raise
+    except Exception as error:
+        raise ParseError(_unexpected(error)) from error
 
-    When the key is taken by an action of another folder (`actions/a` and `.github/actions/a`),
-    the later one is stored under its full folder path.
 
-    Raises:
-        ParseError: The key is taken by the other spelling of the same folder's file.
+def _assign_keys(found: dict[PurePosixPath, Action]) -> tuple[dict[str, Action], list[Skipped]]:
+    """Key each action by its short key, or by its folder path when another shares the short key.
+
+    The result does not depend on the order the files were found in. An action whose key is still
+    taken, after that, is reported as skipped.
     """
-    taken = actions.get(key)
-    if taken is None:
-        return key
-    if PurePosixPath(taken.source).parent == folder:
-        raise ParseError(f"same folder as {taken.source}")
-    return folder.as_posix()
+    short = {folder: action_key(folder) for folder in found}
+    shared = {key for key, count in Counter(short.values()).items() if count > 1}
+    actions: dict[str, Action] = {}
+    skipped: list[Skipped] = []
+    for folder in sorted(found, key=PurePosixPath.as_posix):
+        key = folder.as_posix() if short[folder] in shared else short[folder]
+        action = found[folder]
+        if key in actions:
+            reason = f"key {key} is already used by {actions[key].source}"
+            skipped.append(Skipped(action.source, SkippedKind.ACTION, reason))
+        else:
+            actions[key] = action
+    return actions, skipped
 
 
 def _discover_workflows(root: Path) -> tuple[dict[str, Workflow], list[Skipped]]:
     """Read the workflow files, keyed by file name without extension."""
     workflows: dict[str, Workflow] = {}
     skipped: list[Skipped] = []
+    claimed: dict[str, str] = {}
     for path in find_workflow_files(root):
         source = path.relative_to(root).as_posix()
         try:
-            if path.stem in workflows:
-                raise ParseError(f"same key as {workflows[path.stem].source}")
-            data, text = load_mapping(path)
-            workflows[path.stem] = build_workflow(data, text, source)
+            if path.stem in claimed:
+                raise ParseError(f"same key as {claimed[path.stem]}")
+            claimed[path.stem] = source
+            workflows[path.stem] = _read_workflow(path, source)
         except ParseError as error:
             skipped.append(Skipped(source, SkippedKind.WORKFLOW, str(error)))
     return workflows, skipped
+
+
+def _read_workflow(path: Path, source: str) -> Workflow:
+    """Parse one workflow file; anything unexpected is reported as a `ParseError`."""
+    try:
+        data, text = load_mapping(path)
+        return build_workflow(data, text, source)
+    except ParseError:
+        raise
+    except Exception as error:
+        raise ParseError(_unexpected(error)) from error
+
+
+def _unexpected(error: Exception) -> str:
+    """Describe an error nobody planned for, as the reason of a skipped file."""
+    return f"unexpected {type(error).__name__}: {error}"
 
 
 def _walk(root: Path) -> Iterator[Path]:
@@ -250,15 +290,11 @@ def _specs(value: Any) -> YamlMapping:
     return {name: spec if isinstance(spec, dict) else {} for name, spec in value.items()}
 
 
-def _build_jobs(raw_jobs: Any) -> dict[str, YamlMapping]:
-    """Copy each job as written and add its operating system under `os`."""
+def _job_mappings(raw_jobs: Any) -> dict[str, YamlMapping]:
+    """Return the jobs as written; one that is not a mapping becomes an empty job."""
     if not isinstance(raw_jobs, dict):
         return {}
-    jobs = {}
-    for job_id, raw in raw_jobs.items():
-        job = raw if isinstance(raw, dict) else {}
-        jobs[job_id] = {**job, "os": runner_os(job)}
-    return jobs
+    return {job_id: raw if isinstance(raw, dict) else {} for job_id, raw in raw_jobs.items()}
 
 
 def _runner_labels(declared: Any) -> list[str]:

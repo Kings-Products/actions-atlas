@@ -1,7 +1,8 @@
 import unittest
 from pathlib import PurePosixPath
+from unittest import mock
 
-from actions_atlas import ActionType, RunnerOs, SkippedKind
+from actions_atlas import ActionType, RunnerOs, SkippedKind, read_repository
 from actions_atlas._discovery import action_key, action_type, discover, runner_os, trigger_names
 from helpers import FIXTURES, RepoCase, action
 
@@ -80,9 +81,6 @@ class RunnerOsTests(unittest.TestCase):
             runner_os({"runs-on": ["self-hosted", "${{ inputs.label }}"]}), RunnerOs.EXPRESSION
         )
 
-    def test_a_job_that_calls_a_workflow_has_no_system(self):
-        self.assertEqual(runner_os({"uses": "./.github/workflows/x.yml"}), RunnerOs.NONE)
-
     def test_a_job_without_runs_on_has_no_system(self):
         self.assertEqual(runner_os({}), RunnerOs.NONE)
         self.assertEqual(runner_os({"runs-on": None}), RunnerOs.NONE)
@@ -95,19 +93,22 @@ class RunnerOsTests(unittest.TestCase):
 
 
 class ActionDiscoveryTests(RepoCase):
-    def test_both_spellings_and_nested_groups_are_keyed_below_the_actions_root(self):
+    def test_nested_groups_are_keyed_below_the_actions_root(self):
         found = self.discover(
             {
                 "actions/a/action.yml": action(),
-                "actions/git/b/action.yaml": action(),
+                "actions/git/b/action.yml": action(),
                 ".github/actions/c/action.yml": action(),
                 "tools/d/action.yml": action(),
             }
         )
 
         self.assertEqual(list(found.actions), ["a", "c", "git/b", "tools/d"])
+
+    def test_an_action_file_may_use_the_yaml_spelling(self):
+        found = self.discover({"actions/git/b/action.yaml": action()})
+
         self.assertEqual(found.actions["git/b"].source, "actions/git/b/action.yaml")
-        self.assertEqual(found.actions["c"].source, ".github/actions/c/action.yml")
 
     def test_an_action_at_the_repository_root_has_the_dot_key(self):
         found = self.discover({"action.yml": action("node20")})
@@ -200,13 +201,72 @@ class ActionDiscoveryTests(RepoCase):
         self.assertEqual(found.skipped[0].path, "a/action.yaml")
         self.assertEqual(found.skipped[0].reason, "same folder as a/action.yml")
 
-    def test_the_same_key_in_two_actions_roots_keeps_both(self):
+    def test_the_same_short_key_in_two_actions_roots_gives_both_their_folder_path(self):
         found = self.discover(
             {"actions/a/action.yml": action(), ".github/actions/a/action.yml": action()}
         )
 
-        self.assertEqual(sorted(found.actions), ["a", "actions/a"])
-        self.assertEqual(found.actions["a"].source, ".github/actions/a/action.yml")
+        self.assertEqual(sorted(found.actions), [".github/actions/a", "actions/a"])
+        self.assertEqual(found.actions["actions/a"].source, "actions/a/action.yml")
+
+    def test_a_fallback_key_that_equals_another_short_key_loses_no_action(self):
+        found = self.discover(
+            {"actions/tools/x/action.yml": action(), "tools/x/action.yml": action()}
+        )
+
+        self.assertEqual(sorted(found.actions), ["actions/tools/x", "tools/x"])
+        self.assertEqual(found.skipped, [])
+
+    def test_a_key_still_taken_after_the_fallback_skips_the_later_folder_with_a_reason(self):
+        found = self.discover(
+            {
+                "actions/a/x/action.yml": action(),
+                "a/x/action.yml": action(),
+                "actions/actions/a/x/action.yml": action(),
+            }
+        )
+
+        self.assertEqual(sorted(found.actions), ["a/x", "actions/a/x"])
+        self.assertEqual(found.skipped[0].path, "actions/actions/a/x/action.yml")
+        self.assertEqual(
+            found.skipped[0].reason, "key actions/a/x is already used by actions/a/x/action.yml"
+        )
+
+    def test_a_short_key_that_is_unique_stays_short(self):
+        found = self.discover(
+            {"actions/a/action.yml": action(), ".github/actions/b/action.yml": action()}
+        )
+
+        self.assertEqual(list(found.actions), ["a", "b"])
+
+    def test_the_keys_do_not_depend_on_the_order_the_files_are_found_in(self):
+        files = {
+            "actions/tools/x/action.yml": action(),
+            "tools/x/action.yml": action(),
+            "actions/a/x/action.yml": action(),
+            "a/x/action.yml": action(),
+        }
+        self.write(files)
+        found = sorted(self.root.rglob("action.yml"))
+
+        keys = []
+        for ordered in (found, found[::-1]):
+            with mock.patch("actions_atlas._discovery.find_action_files", return_value=ordered):
+                keys.append({key: a.source for key, a in discover(self.root).actions.items()})
+
+        self.assertEqual(keys[0], keys[1])
+
+    def test_the_other_spelling_is_skipped_even_when_the_yml_is_invalid(self):
+        found = self.discover({"a/action.yml": "runs: {}\n", "a/action.yaml": action()})
+
+        self.assertEqual(found.actions, {})
+        self.assertEqual(
+            [(s.path, s.reason) for s in found.skipped],
+            [
+                ("a/action.yml", "missing runs.using"),
+                ("a/action.yaml", "same folder as a/action.yml"),
+            ],
+        )
 
     def test_inputs_and_outputs_pass_through(self):
         found = self.discover(
@@ -295,13 +355,14 @@ class WorkflowDiscoveryTests(RepoCase):
         self.assertEqual(found.skipped[0].kind, SkippedKind.WORKFLOW)
         self.assertTrue(found.skipped[0].reason.startswith("invalid YAML:"))
 
-    def test_both_spellings_of_one_workflow_keep_the_first_and_skip_the_other(self):
+    def test_both_spellings_of_one_workflow_keep_the_yml_and_skip_the_yaml(self):
         found = self.discover(
             {".github/workflows/a.yml": "on: push\n", ".github/workflows/a.yaml": "on: push\n"}
         )
 
-        self.assertEqual(list(found.workflows), ["a"])
-        self.assertEqual(found.skipped[0].reason, "same key as .github/workflows/a.yaml")
+        self.assertEqual(found.workflows["a"].source, ".github/workflows/a.yml")
+        self.assertEqual(found.skipped[0].path, ".github/workflows/a.yaml")
+        self.assertEqual(found.skipped[0].reason, "same key as .github/workflows/a.yml")
 
     def test_every_job_is_given_its_system(self):
         workflow = self.workflow(
@@ -315,7 +376,7 @@ class WorkflowDiscoveryTests(RepoCase):
         )
 
         self.assertEqual(
-            {j: job["os"] for j, job in workflow.jobs.items()},
+            workflow.job_os,
             {
                 "a": RunnerOs.LINUX,
                 "b": RunnerOs.WINDOWS,
@@ -339,7 +400,12 @@ class WorkflowDiscoveryTests(RepoCase):
     def test_a_job_that_is_empty_or_not_a_mapping_has_no_system(self):
         workflow = self.workflow("on: push\njobs:\n  a: {}\n  b:\n")
 
-        self.assertEqual([job["os"] for job in workflow.jobs.values()], [RunnerOs.NONE] * 2)
+        self.assertEqual(list(workflow.job_os.values()), [RunnerOs.NONE] * 2)
+
+    def test_the_jobs_are_kept_as_written_without_a_derived_os(self):
+        workflow = self.workflow("on: push\njobs:\n  a: {runs-on: ubuntu-latest}\n")
+
+        self.assertEqual(workflow.jobs, {"a": {"runs-on": "ubuntu-latest"}})
 
     def test_the_other_workflow_fields_pass_through(self):
         workflow = self.workflow(
@@ -355,6 +421,116 @@ class WorkflowDiscoveryTests(RepoCase):
         workflow = self.workflow("# Builds it.\non: push\n")
 
         self.assertEqual(workflow.leading_comment, "Builds it.")
+
+
+class TolerantReadingTests(RepoCase):
+    WRONG_TYPES = (
+        "on: 5\njobs: 5\n",
+        "on: [1, {a: b}]\njobs: [x]\n",
+        "on: push\njobs:\n  a: 5\n  b: [x]\n  c:\n",
+        "on: push\njobs:\n  a: {runs-on: 5, steps: 5}\n",
+        "on: push\njobs:\n  a: {runs-on: [1, {x: y}, null], steps: [5, null, [x]]}\n",
+        "on: push\njobs:\n  a: {uses: 5, with: 5, needs: 5}\n",
+        "on: push\njobs:\n  a: {runs-on: x, steps: [{uses: 5, with: [x]}, {uses: [a]}, {run: 5}]}\n",
+        "on: push\njobs:\n  a: {runs-on: x, steps: [{uses: actions/upload-artifact@v4, with: {name: [a], if: {b: c}}}]}\n",
+        "on: push\njobs:\n  a: {runs-on: x, steps: [{uses: actions/download-artifact@v4, with: {name: {a: b}, pattern: [x]}}]}\n",
+        "on: {workflow_call: 5}\njobs: {}\n",
+        "on: {workflow_call: {inputs: [x]}}\njobs: {}\n",
+        "on: {workflow_call: {inputs: {x: 5}}}\njobs: {}\n",
+        "on: push\npermissions: 5\nconcurrency: [x]\nname: [x]\njobs: {}\n",
+        "jobs:\n  a: {uses: ./.github/workflows/w.yml, with: [x]}\n",
+        "on: push\njobs:\n  a: {runs-on: x, steps: [{uses: ./actions/a, with: 5}]}\n",
+    )
+
+    def test_a_workflow_with_values_of_the_wrong_type_never_stops_the_run(self):
+        for text in self.WRONG_TYPES:
+            with self.subTest(text):
+                self.write({".github/workflows/w.yml": text, "actions/a/action.yml": action()})
+
+                model = read_repository(self.root, repository="o/r")
+
+                self.assertIn("w", model.workflows)
+
+    def test_an_action_with_values_of_the_wrong_type_never_stops_the_run(self):
+        for body in (
+            "runs: {using: composite, steps: 5}\ninputs: 5\noutputs: [x]\nname: [x]\n",
+            "runs: {using: composite, steps: [5, null, {uses: 3}, {uses: [a]}]}\n",
+            "runs: {using: composite, steps: [{uses: ./actions/a, with: 5}]}\ninputs: {x: 5}\n",
+        ):
+            with self.subTest(body):
+                self.write({"actions/a/action.yml": body})
+                self.write(
+                    {
+                        ".github/workflows/w.yml": "on: push\njobs:\n  j:\n    runs-on: x\n    steps:\n      - uses: ./actions/a\n"
+                    }
+                )
+
+                model = read_repository(self.root, repository="o/r")
+
+                self.assertIn("a", model.actions)
+
+    def test_an_action_that_fails_unexpectedly_is_skipped_with_the_error(self):
+        self.write({"a/action.yml": action(), "b/action.yml": action()})
+
+        with mock.patch(
+            "actions_atlas._discovery.build_action", side_effect=[KeyError("k"), mock.DEFAULT]
+        ):
+            found = discover(self.root)
+
+        self.assertEqual(found.skipped[0].path, "a/action.yml")
+        self.assertEqual(found.skipped[0].reason, "unexpected KeyError: 'k'")
+        self.assertEqual(list(found.actions), ["b"])
+
+    def test_a_workflow_that_fails_unexpectedly_is_skipped_with_the_error(self):
+        self.write(
+            {".github/workflows/a.yml": "on: push\n", ".github/workflows/b.yml": "on: push\n"}
+        )
+
+        with mock.patch(
+            "actions_atlas._discovery.build_workflow", side_effect=[ValueError("v"), mock.DEFAULT]
+        ):
+            found = discover(self.root)
+
+        self.assertEqual(found.skipped[0].reason, "unexpected ValueError: v")
+        self.assertEqual(list(found.workflows), ["b"])
+
+    def test_a_file_whose_alias_refers_to_itself_is_skipped(self):
+        found = self.discover({".github/workflows/w.yml": "on: push\nx: &a [*a]\njobs: {}\n"})
+
+        self.assertEqual(found.workflows, {})
+        self.assertEqual(found.skipped[0].reason, "an alias refers to the node that contains it")
+
+    def test_an_action_whose_alias_refers_to_itself_is_skipped(self):
+        found = self.discover({"a/action.yml": "runs: {using: composite}\nx: &a [*a]\n"})
+
+        self.assertEqual(found.actions, {})
+        self.assertEqual(found.skipped[0].path, "a/action.yml")
+
+
+class Yaml12WorkflowTests(RepoCase):
+    def test_a_job_named_on_keeps_its_name(self):
+        workflow = self.workflow("on: push\njobs:\n  on:\n    runs-on: ubuntu-latest\n")
+
+        self.assertEqual(list(workflow.jobs), ["on"])
+
+    def test_a_boolean_looking_environment_value_stays_text(self):
+        workflow = self.workflow(
+            "on: push\njobs:\n  a:\n    runs-on: x\n    env:\n      GO111MODULE: on\n      MODE: 0755\n"
+        )
+
+        self.assertEqual(workflow.jobs["a"]["env"], {"GO111MODULE": "on", "MODE": 755})
+
+    def test_a_boolean_looking_matrix_entry_stays_text(self):
+        workflow = self.workflow(
+            "on: push\njobs:\n  a:\n    runs-on: x\n    strategy:\n      matrix:\n        branch: [no]\n"
+        )
+
+        self.assertEqual(workflow.jobs["a"]["strategy"]["matrix"]["branch"], ["no"])
+
+    def test_the_on_key_with_a_yaml_1_1_boolean_looking_trigger_list_is_read(self):
+        workflow = self.workflow("on:\n  push:\n    branches: [no, off]\n")
+
+        self.assertEqual(workflow.on["push"]["branches"], ["no", "off"])
 
 
 class OrderingTests(RepoCase):

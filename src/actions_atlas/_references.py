@@ -5,21 +5,13 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any
 
-from .model import Action, Workflow, YamlMapping
+from .model import Action, RefKind, Workflow, YamlMapping
 
 WORKFLOWS_DIR = ".github/workflows"
 
 _WORKFLOW_PATH = re.compile(rf"^{re.escape(WORKFLOWS_DIR)}/([^/]+)\.ya?ml$")
-
-
-class RefKind(StrEnum):
-    """What a local reference points at."""
-
-    ACTION = "action"
-    WORKFLOW = "workflow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +24,16 @@ class Reference:
     def __str__(self) -> str:
         """Spell the reference as `action:<key>` or `workflow:<key>`, the keys of `used_by`."""
         return f"{self.kind}:{self.key}"
+
+    @classmethod
+    def parse(cls, text: str) -> "Reference":
+        """Read back the `kind:key` spelling of `__str__`.
+
+        Raises:
+            ValueError: The text has no known kind before its first colon.
+        """
+        kind, _, key = text.partition(":")
+        return cls(RefKind(kind), key)
 
 
 def local_path(uses: str, repository: str | None) -> str | None:
@@ -124,21 +126,23 @@ def build_used_by(
     """
     users: defaultdict[str, set[str]] = defaultdict(set)
     for key, action in actions.items():
-        _record_users(resolver, [action.runs], f"{RefKind.ACTION}:{key}", users)
+        _record_users(resolver, [action.runs], Reference(RefKind.ACTION, key), users)
     for key, workflow in workflows.items():
-        _record_users(resolver, list(workflow.jobs.values()), f"{RefKind.WORKFLOW}:{key}", users)
+        _record_users(
+            resolver, list(workflow.jobs.values()), Reference(RefKind.WORKFLOW, key), users
+        )
     return {target: sorted(found) for target, found in sorted(users.items())}
 
 
 def _record_users(
     resolver: Resolver,
     containers: list[YamlMapping],
-    user: str,
+    user: Reference,
     users: defaultdict[str, set[str]],
 ) -> None:
     """Add `user` to every local target that one of the containers uses."""
     for container in containers:
         for uses in iter_uses(container):
             target = resolver.resolve(uses)
-            if target is not None and str(target) != user:
-                users[str(target)].add(user)
+            if target is not None and target != user:
+                users[str(target)].add(str(user))
