@@ -157,14 +157,14 @@ class PossibleHandoffPageTests(SiteCase):
         page = self.unmatched()
 
         self.assertIn(
-            "1 file that may be kept in the run", page.find("p", cls="graph-caption")[0].text
+            "1 output that may be kept in the run", page.find("p", cls="graph-caption")[0].text
         )
 
     def test_a_certain_exit_has_no_mark_and_no_legend_item(self):
         page = self.certain()
 
         self.assertNotIn("possible", page.text())
-        self.assertIn("1 file leaving the workflow", page.find("p", cls="graph-caption")[0].text)
+        self.assertIn("1 output leaving the workflow", page.find("p", cls="graph-caption")[0].text)
 
     def test_an_exit_an_uncertain_edge_carries_is_not_drawn_as_an_exit(self):
         page = self.matched()
@@ -217,8 +217,8 @@ class PossibleHandoffPageTests(SiteCase):
 
         self.assertIn("1 file from outside the run,", text)
         self.assertIn("1 file that may come from outside the run", text)
-        self.assertIn("1 file leaving the workflow", text)
-        self.assertIn("1 file that may be kept in the run", text)
+        self.assertIn("1 output leaving the workflow", text)
+        self.assertIn("1 output that may be kept in the run", text)
         self.assertIn("1 hand-over that may not happen", text)
 
     def test_only_the_guessed_rows_are_marked_in_the_job_cards(self):
@@ -415,6 +415,17 @@ class GraphPageTests(SiteCase):
         card = page.find("article", cls="jobc", data_job="c")[0]
 
         self.assertEqual((card.attrs["data-needs"], card.attrs["data-passes"]), ("b", "a"))
+
+    def test_the_caption_counts_several_outputs_in_the_plural(self):
+        upload = "      - uses: actions/upload-artifact@v4\n        with: {name: %s, path: x}\n"
+        page = self.graph(
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+            + upload % "one"
+            + upload % "two"
+        )
+
+        caption = page.find("p", cls="graph-caption")[0].text
+        self.assertIn("2 outputs leaving the workflow", caption)
 
     def test_a_job_with_only_direct_needs_has_no_passes(self):
         page = self.graph(self.INDIRECT)

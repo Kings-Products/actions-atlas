@@ -413,12 +413,14 @@ class BaseUrlTests(SiteCase):
         self.assertIn("https://host.test/docs/actions/build.html", hrefs)
         self.assertIn("https://host.test/docs/assets/favicon.svg", hrefs)
 
-    def test_a_nested_page_links_the_icon_relatively(self):
-        site = self.build(FULL_FILES)
+    def test_a_nested_page_links_the_icon_relatively_with_or_without_the_sidebar(self):
+        for embed in (False, True):
+            with self.subTest(embed=embed):
+                site = self.build(FULL_FILES, embed=embed)
 
-        icon = read_page(site, "actions/git/tag.html").find("link", rel="icon")[0]
+                icon = read_page(site, "actions/git/tag.html").find("link", rel="icon")[0]
 
-        self.assertEqual(icon.attrs["href"], "../../assets/favicon.svg")
+                self.assertEqual(icon.attrs["href"], "../../assets/favicon.svg")
 
 
 class StyleTests(SiteCase):

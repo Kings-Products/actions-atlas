@@ -420,9 +420,9 @@ def _caption(single: bool, counts: _Counts) -> Markup:
             f"{plural(counts.possible_entries, 'file')} that may come from outside the run"
         )
     if sure_exits:
-        parts.append(f"{plural(sure_exits, 'file')} leaving the workflow")
+        parts.append(f"{plural(sure_exits, 'output')} leaving the workflow")
     if counts.possible_exits:
-        parts.append(f"{plural(counts.possible_exits, 'file')} that may be kept in the run")
+        parts.append(f"{plural(counts.possible_exits, 'output')} that may be kept in the run")
     if counts.possible_edges:
         parts.append(f"{plural(counts.possible_edges, 'hand-over')} that may not happen")
     if parts:
