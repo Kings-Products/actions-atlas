@@ -12,15 +12,23 @@ from pathlib import Path
 _VERSION_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _REMOTE = re.compile(r"[:/]([^/:]+)/([^/:]+?)(?:\.git)?/?$")
 _GIT_TIMEOUT_SECONDS = 30
-# The folder may come from someone else, and its `.git/config` can name programs git would run
-# (`core.fsmonitor`, hooks). Every call switches those off and takes no optional lock.
+# The folder may come from someone else, and its `.git/config` can name programs git would run:
+# a file system monitor, hooks, or the ssh command of a remote that a partial clone fetches missing
+# objects from. Every call switches those off, never fetches and takes no optional lock.
 _SAFE_OPTIONS = (
     "--no-optional-locks",
     "-c",
     "core.fsmonitor=false",
     "-c",
     f"core.hooksPath={os.devnull}",
+    "-c",
+    "protocol.allow=never",
 )
+_SAFE_ENVIRONMENT = {
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_ALLOW_PROTOCOL": "none",
+    "GIT_TERMINAL_PROMPT": "0",
+}
 
 
 def parse_remote(url: str) -> str | None:
@@ -73,6 +81,7 @@ def _git(repo: Path, *args: str) -> str | None:
             capture_output=True,
             text=True,
             check=False,
+            env={**os.environ, **_SAFE_ENVIRONMENT},
             timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.SubprocessError):

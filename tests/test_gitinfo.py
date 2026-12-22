@@ -137,6 +137,31 @@ class GitFactsTests(unittest.TestCase):
             self.assertIn("core.fsmonitor=false", command)
             self.assertIn(f"core.hooksPath={os.devnull}", command)
 
+    def test_a_partial_clone_missing_its_commit_runs_no_program_of_its_config(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "tag", "1.0.0")
+        sha = gitinfo.commit_sha(self.repo) or ""
+        marker = self.repo / "ran"
+        script = self.repo / "ssh.sh"
+        script.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+        script.chmod(0o755)
+        for key, value in (
+            ("core.repositoryformatversion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", "ssh://host/repo"),
+            ("core.sshCommand", str(script)),
+        ):
+            git(self.repo, "config", key, value)
+        (self.repo / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+
+        gitinfo.latest_version(self.repo)
+        gitinfo.commit_sha(self.repo)
+        gitinfo.repository_name(self.repo)
+
+        self.assertFalse(marker.exists())
+
     def test_a_missing_git_executable_is_tolerated(self):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):
             self.assertIsNone(gitinfo.commit_sha(self.repo))
