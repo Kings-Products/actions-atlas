@@ -160,6 +160,7 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
         job_os=job_os,
         source=source,
         leading_comment=leading_comment(text),
+        env=data.get("env") if isinstance(data.get("env"), dict) else {},
     )
 
 

@@ -51,7 +51,6 @@ ANY_ARTIFACT = "*"
 STEP = "step"
 
 _INPUT_EXPRESSION = re.compile(rf"\$\{{\{{\s*inputs{PROPERTY}\s*\}}\}}", re.I)
-_STEP_ARTIFACT_ID = re.compile(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.artifact-id\s*\}\}", re.I)
 _THIS_RUN = re.compile(r"\$\{\{\s*github\.run_id\s*\}\}", re.I)
 _TRIGGERING_RUN = re.compile(r"\$\{\{\s*github\.event\.workflow_run\.id\s*\}\}", re.I)
 _THIS_REPOSITORY = re.compile(r"\$\{\{\s*github\.repository\s*\}\}", re.I)
@@ -171,13 +170,17 @@ class Engine:
         called = self._workflows[target.key]
         inputs = input_context(_workflow_inputs(called), job.get("with"), context)
         inner = self._scan_workflow(target.key, inputs, stack)
+
+        def rename(name: str) -> str:
+            return through_output(called, name)
+
         # Downloads first: a job of the called workflow cannot take what a sibling job of it uploads
         # unless it waits for it, and the flow of the called workflow has already settled that.
         for kind in (Download, Upload):
             for nested in inner.values():
-                scan.take_files(nested, (kind,), False, lambda name: through_output(called, name))
+                scan.take_files(nested, (kind,), same_workflow=False, rename=rename)
         flow = Flow(called, inner)
-        scan.take_rows(flow.exits(), flow.entries(), f"workflow {target.key}")
+        scan.take_rows(flow.exits(), flow.entries(), f"workflow {target.key}", rename)
 
     def _scan_steps(
         self, steps: Any, context: Context, via: str | None, stack: _Stack, scan: Scan

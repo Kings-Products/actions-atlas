@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from actions_atlas import (
+    ConfigError,
     Edge,
     Handoff,
     HandoffKind,
@@ -25,6 +26,29 @@ class ExcludeConfigTests(RepoCase):
         )
 
         self.assertEqual(list(model.actions), ["fixtures/b"])
+
+
+class ActionRuleTests(RepoCase):
+    RULE = "handoffs:\n  - {action: %s, role: exit, kind: k, name: n}\n"
+
+    def test_a_rule_naming_an_action_that_cannot_be_read_does_not_fail_the_run(self):
+        model = self.read(
+            {
+                "actions-atlas.yml": self.RULE % "broken",
+                "broken/action.yml": "a: [\n",
+            }
+        )
+
+        self.assertEqual([item.path for item in model.skipped], ["broken/action.yml"])
+
+    def test_a_skipped_workflow_does_not_stand_for_an_action_a_rule_names(self):
+        with self.assertRaisesRegex(ConfigError, "matches no action"):
+            self.read(
+                {
+                    "actions-atlas.yml": self.RULE % ".github/workflows",
+                    ".github/workflows/w.yml": "a: [\n",
+                }
+            )
 
 
 class FullFixtureTests(unittest.TestCase):

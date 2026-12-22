@@ -194,6 +194,8 @@ class Workflow:
     source: str
     leading_comment: str | None
     handoffs: Handoffs = field(default_factory=Handoffs)
+    env: YamlMapping = field(default_factory=dict)
+    """The `env` of the workflow as written; it is not part of the JSON."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form; each job gets its system under `os`."""

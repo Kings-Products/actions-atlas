@@ -46,8 +46,8 @@ actions-atlas inspect <repo> [-o model.json] [--repository owner/name] [--config
 
 Exit code 2 means a usage error (not a folder, invalid config, malformed `--repository`); exit code 1
 means the output could not be written (a missing folder for `-o`, a closed pipe). A file that cannot be
-read never fails the run: it is listed in `skipped` with the reason, which includes a file whose
-processing failed unexpectedly.
+read never fails the run: it is listed in `skipped` with the reason, which includes a file nested
+more than 200 levels deep and a file whose processing failed unexpectedly.
 
 YAML is read with the YAML 1.2 rules GitHub uses, not the YAML 1.1 of most libraries: `on`, `off`,
 `yes` and `no` stay text, `0755` is the number 755, and only `true` and `false` (in the casings the
@@ -123,26 +123,32 @@ Notes:
   that job. Any other id takes no file, and an upload nothing else downloads stays an exit.
 - `actions/upload-artifact/merge` is a download of its `pattern` (default `*`) followed by an upload of
   its `name` (default `merged-artifacts`).
-- Artifact names that hold `${{ ... }}` expressions are matched as patterns: each expression stands for
-  any text, on both the upload and the `download-artifact` `name` or `pattern`. An upload with an
-  expression is an `exit` only when no download in the workflow can take it. A name that is only
-  expressions is the exception: it matches a download `name` only when that is the same expression,
-  and otherwise only a `pattern` or a download with no name. A download `name` that is exactly
-  `${{ needs.<job>.outputs.<x> }}` is first read as the text that job output holds (in the called
-  workflow's own jobs when it is written there), on the upload side too, so a job that publishes the name
-  of its artifact as an output is matched by writing the same expression on both sides. The same
-  expression on both sides is one artifact. `${{ matrix.<x> }}` in an upload name takes each literal
-  value of `x` in the job's `strategy.matrix`, `include` too.
-- Rare patterns are left as a guess, not traced further. A download named by an output of a job that
-  calls a workflow or sets the output from a local action reads that job's uploads, flagged
-  `uncertain`. An upload still named only by an expression (an unknown matrix) is offered, flagged
-  `uncertain`, only to a download with a plain name or pattern that matches no other upload it can
-  follow; a download with a better match never gets it.
-- `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only because an
-  expression in a name stands for any text or an output could not be followed, on a `run-artifact` exit
-  whose name holds an expression or that an uncertain match takes (such an exit stays, so the guess
-  never hides it), and on an entry from another run that is only known at run time: each rests on a guess about a value
-  known only when the workflow runs.
+- Artifact names that hold `${{ ... }}` expressions are matched by these rules, in this order (the
+  same list heads `_flow.py`):
+  1. `artifact-ids` takes the upload an id traces to, and nothing else.
+  2. A download with no `name` and no `pattern` takes every upload.
+  3. A name that is exactly `${{ needs.<job>.outputs.<x> }}` is read as the text that job output
+     holds, on both sides (in the called workflow's own jobs when it is written there). Then each
+     `${{ matrix.<k> }}` becomes every literal value of `k` in that job's `strategy.matrix`, with
+     `include` added and a literal `exclude` removed. A key with any expression or non-text value, an
+     `include` that is an expression, or more than 64 combinations is left as written.
+  4. The same expression on both sides is one artifact. It is certain when its value is the same for
+     the whole run (`github.*` except `job` and `action*`, `needs.*`, `inputs.*`, `vars.*`, an `env`
+     key of the workflow that no job redefines, a `matrix` key with the same literal values in both
+     jobs), and `uncertain` otherwise (`steps.*`, `runner.*`, `github.job`, job `env`).
+  5. Names without an expression match when equal; a `pattern` follows glob rules.
+  6. Otherwise an expression stands for any text, so a name or pattern that some text could satisfy is
+     an `uncertain` match, unless a `*` of the pattern covers the expression (`digests-*` takes
+     `digests-${{ x }}` for certain). A name that is only expressions matches nothing else.
+  7. A download named by an output of the uploading job that cannot be read (the job calls a
+     workflow, or sets the output from a local action) takes that job's uploads, `uncertain`.
+  8. Last resort: a download with a plain name or pattern that matches no upload it can follow takes
+     the uploads named only by an expression, `uncertain`.
+  Rare patterns are left as a guess instead of being traced further.
+- `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only by rules 4 (not
+  shared), 6, 7 or 8, on a `run-artifact` exit whose name holds an expression or that such a match takes
+  (it stays an exit, so the guess never hides it), and on an entry from another run that is only known
+  at run time: each rests on a guess about a value known only when the workflow runs.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
   matched by a rule. An `entry` is a file brought into the run by a rule, or by a download of another run. `via` is the local action a
   rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for

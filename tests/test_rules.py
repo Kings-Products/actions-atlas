@@ -239,6 +239,13 @@ class BindActionsTests(unittest.TestCase):
 
         self.assertEqual(bound, ())
 
+    def test_an_unreadable_action_does_not_hide_a_readable_one_with_the_same_short_name(self):
+        actions = {"publish": local("publish/action.yml")}
+
+        bound = bind_actions((self.rule("publish"),), actions, ["actions/publish/action.yml"])
+
+        self.assertEqual([rule.action for rule in bound], ["publish"])
+
     def test_a_rule_that_names_nothing_known_still_fails_beside_unreadable_actions(self):
         with self.assertRaisesRegex(ConfigError, "matches no action"):
             bind_actions((self.rule("ghost"),), {}, ["actions/broken/action.yml"])
