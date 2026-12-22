@@ -209,6 +209,30 @@ out.pwned = window.pwned === 1;
 out.text = pop.textContent;
 """
 
+LAYOUT = r"""
+const frame = document.createElement('iframe');
+frame.style.cssText = 'width:__WIDTH__px;height:800px;border:0';
+document.body.appendChild(frame);
+await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
+await wait(400);
+const doc = frame.contentDocument;
+out.descriptions = [...doc.querySelectorAll('.cat-desc')].map((d) => d.getBoundingClientRect().width);
+out.cut = [];
+doc.querySelectorAll('.cat-marks .tag').forEach((tag) => {
+  const style = frame.contentWindow.getComputedStyle(tag);
+  const room = tag.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  tag.textContent.trim().split(/\s+/).forEach((word) => {
+    const probe = doc.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font}`;
+    probe.textContent = word;
+    doc.body.appendChild(probe);
+    if (probe.getBoundingClientRect().width > room + 1) out.cut.push(word);
+    probe.remove();
+  });
+});
+out.tags = doc.querySelectorAll('.cat-marks .tag').length;
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
@@ -329,6 +353,15 @@ class BrowserSmokeTests(unittest.TestCase):
         self.assertEqual(result["images"], 0)
         self.assertFalse(result["pwned"])
         self.assertIn("x<img/src=1/onerror=window.pwned=1>", result["text"])
+
+    def test_catalog_rows_keep_a_usable_description_and_whole_event_names_at_tablet_widths(self):
+        for width in (700, 800, 900, 1000, 1200):
+            with self.subTest(width=width):
+                result = self.run_script("index.html", LAYOUT.replace("__WIDTH__", str(width)))
+
+                self.assertGreater(result["tags"], 0)
+                self.assertGreaterEqual(min(result["descriptions"]), 150)
+                self.assertEqual(result["cut"], [])
 
     def test_one_missing_word_is_enough_to_hide_a_row(self):
         result = self.run_script("index.html", CATALOG)

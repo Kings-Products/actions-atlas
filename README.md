@@ -72,7 +72,13 @@ A build never deletes anything it did not write.
   new files are copied over, the files of the earlier build that the new one no longer has are
   removed last, and the manifest is rewritten. A failure in the middle of the copy (a full disk, say)
   leaves old and new files side by side, and the manifest already lists both so that the next build
-  cleans up.
+  cleans up. A page renamed only by letter case is the exception: on a disk that ignores case its
+  old spelling is the new page, so it is removed just before the copy, and the new spelling is what
+  ends up on disk.
+- Every file, the manifest included, is written under the short name `.atlas-tmp` in its folder
+  and then renamed onto its target, so a hard link to an old file is never written through and a
+  failed write leaves the old file. A leftover from a killed build is listed in the manifest and
+  removed by the next build; a `.atlas-tmp` of your own is refused, never touched.
 - A file that is already in the output, is not listed in the manifest and sits where a new page
   would go is never overwritten: the build stops with exit code 2 and names it.
 - The output may be a missing or empty folder, or one that holds an earlier build. A folder with other
