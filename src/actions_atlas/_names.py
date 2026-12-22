@@ -68,12 +68,20 @@ def scope_names(workflow: Workflow, job_id: str, name: str) -> list[str]:
     """
     job = workflow.jobs.get(job_id, {})
     names = Matrix(job).names(through_output(workflow, name))
-    env = {} if _sets_env(job) else {**_literals(workflow.env), **_literals(job.get("env"))}
+    env = {} if _sets_env(job) else _env_values(workflow, job)
 
     def fill(found: re.Match[str]) -> str:
         return env.get(property_name(found, 1), found.group(0))
 
     return [_ENV_REFERENCE.sub(fill, text) for text in names]
+
+
+def _env_values(workflow: Workflow, job: YamlMapping) -> dict[str, str]:
+    """Return the plain `env` values a job sees; a key that is not plain hides the workflow's."""
+    job_env = mapping(job.get("env"))
+    hidden = {str(key).lower() for key in job_env}
+    inherited = {key: text for key, text in _literals(workflow.env).items() if key not in hidden}
+    return {**inherited, **_literals(job_env)}
 
 
 def _sets_env(job: YamlMapping) -> bool:
@@ -113,7 +121,7 @@ class Matrix:
         self._keys: dict[str, list[str] | None] = {}
         self._text: dict[str, str] = {}
         self._include: list[dict[str, str | None]] | None = []
-        self._exclude: list[dict[str, str | None]] = []
+        self._exclude: list[dict[str, str]] = []
         adjusting: list[Any] = []
         for key, value in (raw if isinstance(raw, dict) else {}).items():
             name = str(key).lower()
@@ -129,7 +137,11 @@ class Matrix:
         for name, value in adjusting:
             if name == "exclude":
                 rows = map(_row, _list(value))
-                self._exclude += [row for row in rows if row and None not in row.values()]
+                self._exclude += [
+                    {key: text for key, text in row.items() if text is not None}
+                    for row in rows
+                    if row and None not in row.values()
+                ]
             elif not isinstance(value, list):
                 self._include = None
             elif self._include is not None:
@@ -158,55 +170,65 @@ class Matrix:
         return list(dict.fromkeys(_fill(name, row) for row in combinations))
 
     def _combinations(self, keys: list[str]) -> list[dict[str, str]] | None:
-        """Return the value each used key takes in every combination, None when unknown."""
-        used = [key for key in keys if key in self._keys]
-        if self._include is None:
-            return None
-        # An include row extends only the combinations that agree with every key it names, and an
-        # exclude entry removes only those that match all of its keys, so those keys are read too
-        # even when the name does not use them. An exclude entry that would make the combinations
-        # too many is left out, which keeps a name that it might have removed.
-        span = self._widen(used, self._include)
-        if span is None:
-            return None
-        wanted = {*span, *keys}
-        if any(row[key] is None for row in self._include for key in row.keys() & wanted):
-            return None
-        wider = self._widen(span, self._exclude)
-        span = wider if wider is not None else span
-        lists = [self._keys[key] for key in span]
-        original = [dict(zip(span, picked, strict=True)) for picked in itertools.product(*lists)]
-        if not self._keys:
-            original = []
-        original = [
-            row
-            for row in original
-            if not any(entry.items() <= row.items() for entry in self._exclude)
-        ]
-        added: list[dict[str, str]] = []
-        for row in self._include:
-            agreeing = [
-                found for found in original if all(found[k] == row[k] for k in span if k in row)
-            ]
-            for found in agreeing:
-                found.update({key: value for key, value in row.items() if key not in self._keys})
-            if not agreeing:
-                added.append(dict(row))
-        projected = [{key: row[key] for key in keys if key in row} for row in [*original, *added]]
-        if any(len(row) < len(keys) for row in projected):
-            return None
-        unique = list({tuple(row.items()): row for row in projected}.values())
-        return unique if len(unique) <= MAX_MATRIX_NAMES else None
+        """Return the value each key of a name takes in every combination, None when unknown.
 
-    def _widen(self, span: list[str], rows: list[dict[str, str | None]]) -> list[str] | None:
-        """Add the keys the rows name to `span`; None when their values are unknown or many."""
-        wider = span + sorted({key for row in rows for key in row if key in self._keys} - set(span))
-        lists = [self._keys[key] for key in wider]
+        A key that `include` or `exclude` names without the name using it would need the whole
+        matrix to be read, which is not attempted.
+        """
+        used = [key for key in keys if key in self._keys]
+        if self._include is None or self._adjusts_other_key(used):
+            return None
+        lists = [self._keys[key] for key in used]
         if any(values is None for values in lists):
             return None
         if math.prod(len(values or []) for values in lists) > MAX_MATRIX_NAMES:
             return None
-        return wider
+        if any(row[key] is None for row in self._include for key in row.keys() & {*keys}):
+            return None
+        rows = self._unexcluded(
+            [dict(zip(used, picked, strict=True)) for picked in itertools.product(*lists)]
+        )
+        added = self._included(rows, used)
+        return self._projected(keys, [*rows, *added])
+
+    def _adjusts_other_key(self, used: list[str]) -> bool:
+        """Tell whether an include row or an exclude entry names a matrix key that is not used."""
+        rows = [*(self._include or []), *self._exclude]
+        return any(key in self._keys and key not in used for row in rows for key in row)
+
+    def _unexcluded(self, rows: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Drop the combinations an exclude entry matches; a matrix with no keys has none."""
+        if not self._keys:
+            return []
+        return [
+            row for row in rows if not any(entry.items() <= row.items() for entry in self._exclude)
+        ]
+
+    def _included(self, rows: list[dict[str, str]], used: list[str]) -> list[dict[str, str]]:
+        """Extend the combinations each include row agrees with; return the rows agreeing with none.
+
+        A row agrees with a combination when it gives the same value to every matrix key; it adds
+        only the keys the matrix lacks. A row that agrees with none is one more combination.
+        """
+        added = []
+        for row in self._include or []:
+            agreeing = [
+                found for found in rows if all(found[key] == row[key] for key in used if key in row)
+            ]
+            for found in agreeing:
+                found.update({key: text for key, text in row.items() if key not in self._keys})
+            if not agreeing:
+                added.append({key: text for key, text in row.items() if text is not None})
+        return added
+
+    @staticmethod
+    def _projected(keys: list[str], rows: list[dict[str, str]]) -> list[dict[str, str]] | None:
+        """Keep the keys a name uses, each combination once; None if one lacks a key or too many."""
+        projected = [{key: row[key] for key in keys if key in row} for row in rows]
+        if any(len(row) < len(keys) for row in projected):
+            return None
+        unique = list({tuple(row.items()): row for row in projected}.values())
+        return unique if len(unique) <= MAX_MATRIX_NAMES else None
 
 
 def _fill(name: str, row: Mapping[str, str]) -> str:

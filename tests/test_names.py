@@ -26,6 +26,11 @@ class MatrixNamesTests(unittest.TestCase):
     def test_a_key_the_name_does_not_use_does_not_multiply_the_names(self):
         self.assertEqual(matrix(os=["a"], arch=[1, 2, 3]).names("${{ matrix.os }}"), ["a"])
 
+    def test_an_include_key_in_capitals_is_the_key_in_lower_case(self):
+        names = matrix(os=["a"], include=[{"OS": "z"}]).names("${{ matrix.os }}")
+
+        self.assertCountEqual(names, ["a", "z"])
+
     def test_a_scalar_value_is_one_value(self):
         self.assertEqual(matrix(os="a").names("${{ matrix.os }}"), ["a"])
 
@@ -81,29 +86,12 @@ class MatrixNamesTests(unittest.TestCase):
 
         self.assertEqual(matrix(os=["a"], exclude=[{"os": "a"}]).names(name), [name])
 
-    def test_an_exclude_entry_naming_a_key_the_name_does_not_use_can_remove_every_combination(self):
+    def test_an_exclude_entry_naming_a_key_the_name_does_not_use_leaves_the_name_as_written(self):
         name = "${{ matrix.os }}"
 
-        names = matrix(os=["a"], arch=[1], exclude=[{"os": "a", "arch": 1}]).names(name)
+        names = matrix(os=["a"], arch=[1, 2], exclude=[{"os": "a", "arch": 1}]).names(name)
 
         self.assertEqual(names, [name])
-
-    def test_an_exclude_entry_that_would_make_too_many_combinations_is_left_out(self):
-        eight = list(range(8))
-        nine = list(range(9))
-
-        names = matrix(os=eight, arch=nine, exclude=[{"os": 0, "arch": 0}]).names(
-            "${{ matrix.os }}"
-        )
-
-        self.assertEqual(names, [str(value) for value in eight])
-
-    def test_an_exclude_entry_with_a_key_the_name_does_not_use_removes_nothing(self):
-        names = matrix(os=["a"], arch=[1, 2], exclude=[{"os": "a", "arch": 1}]).names(
-            "${{ matrix.os }}"
-        )
-
-        self.assertEqual(names, ["a"])
 
     def test_an_include_row_adds_its_extra_keys_to_the_combinations_it_agrees_with(self):
         names = matrix(os=["a"], include=[{"os": "a", "arch": "x"}]).names(NAME)
@@ -167,6 +155,22 @@ class MatrixNamesTests(unittest.TestCase):
         names = matrix(include=include).names("bundle-${{ matrix.arch }}")
 
         self.assertEqual(names, ["bundle-amd64", "bundle-arm64"])
+
+    def test_an_include_row_with_an_expression_for_a_key_only_it_adds_leaves_the_name_as_written(
+        self,
+    ):
+        name = "${{ matrix.extra }}"
+        include = [{"k": "a", "extra": "${{ inputs.x }}"}]
+
+        self.assertEqual(matrix(k=["a"], include=include).names(name), [name])
+
+    def test_a_dynamic_value_for_a_key_only_a_separate_include_row_adds_leaves_the_name_as_written(
+        self,
+    ):
+        name = "${{ matrix.extra }}"
+        include = [{"extra": "${{ inputs.x }}"}]
+
+        self.assertEqual(matrix(k=["a"], include=include).names(name), [name])
 
     def test_an_include_row_literal_after_a_dynamic_one_is_still_unknown(self):
         include = [{"k": "${{ inputs.x }}"}, {"k": "b"}]
@@ -233,6 +237,14 @@ class ScopeNamesTests(RepoCase):
 
     def test_an_env_value_that_is_an_expression_is_left_as_written(self):
         text = "on: push\nenv:\n  N: ${{ github.sha }}\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: x\n"
+
+        self.assertEqual(self.scope(text, "a", "${{ env.N }}"), ["${{ env.N }}"])
+
+    def test_a_job_env_value_that_is_an_expression_hides_the_workflows_value(self):
+        text = (
+            "on: push\nenv:\n  N: w\njobs:\n  a:\n    runs-on: x\n    env:\n"
+            "      N: ${{ github.ref_name }}\n    steps:\n      - run: x\n"
+        )
 
         self.assertEqual(self.scope(text, "a", "${{ env.N }}"), ["${{ env.N }}"])
 

@@ -1100,14 +1100,18 @@ class MatchRuleTests(RepoCase):
             with self.subTest(value):
                 handoffs = self.two_jobs(self.X, DOWNLOAD.format(name="a"), matrix(name=value))
 
-                self.assertEqual(self.edges(handoffs), [((self.X,), True)])
+                self.assertEqual(self.edges(handoffs), [])
+                self.assertEqual(
+                    [(row.name, row.uncertain) for row in handoffs.exits], [(self.X, True)]
+                )
 
     def test_an_include_that_is_an_expression_makes_every_key_unknown(self):
         head = matrix(name="[a]", include="${{ fromJson(vars.l) }}")
 
         handoffs = self.two_jobs(self.X, DOWNLOAD.format(name="a"), head)
 
-        self.assertEqual(self.edges(handoffs), [((self.X,), True)])
+        self.assertEqual(self.edges(handoffs), [])
+        self.assertEqual([(row.name, row.uncertain) for row in handoffs.exits], [(self.X, True)])
 
     def test_include_adds_values_and_a_literal_exclude_removes_a_combination(self):
         head = matrix(name="[a, b]", include="[{name: c}]", exclude="[{name: a}]")
@@ -1117,12 +1121,12 @@ class MatchRuleTests(RepoCase):
 
                 self.assertEqual(bool(handoffs.edges), found)
 
-    def test_an_exclude_that_names_another_key_removes_nothing(self):
+    def test_an_exclude_that_names_another_key_leaves_the_name_as_written(self):
         head = matrix(name="[a]", os="[x]", exclude="[{name: a, os: y}]")
 
         handoffs = self.two_jobs(self.X, DOWNLOAD.format(name="a"), head)
 
-        self.assertEqual(self.edges(handoffs), [((self.X,), False)])
+        self.assertEqual(self.edges(handoffs), [])
 
     def test_matrix_keys_and_references_ignore_case(self):
         handoffs = self.two_jobs(
@@ -1249,7 +1253,7 @@ class MatchRuleTests(RepoCase):
         self.assertEqual([edge.files for edge in w.handoffs.edges], [()])
 
 
-class LastResortTests(RepoCase):
+class OpaqueUploadTests(RepoCase):
     X = "${{ matrix.t }}"
 
     def flow(self, steps_a: str, steps_b: str):
@@ -1260,41 +1264,25 @@ class LastResortTests(RepoCase):
     def files(self, handoffs):
         return [edge.files for edge in handoffs.edges if edge.files]
 
-    def test_a_download_with_a_pattern_and_no_other_match_takes_the_opaque_upload(self):
+    def test_a_download_with_a_pattern_takes_the_upload_that_is_all_expression(self):
         handoffs = self.flow(UPLOAD.format(name=self.X), download(pattern="'doc*'"))
 
         self.assertEqual(self.files(handoffs), [(self.X,)])
 
-    def test_a_download_with_an_expression_in_its_name_does_not(self):
-        handoffs = self.flow(UPLOAD.format(name=self.X), DOWNLOAD.format(name="${{ inputs.n }}"))
+    def test_a_download_with_a_plain_name_does_not(self):
+        handoffs = self.flow(UPLOAD.format(name=self.X), DOWNLOAD.format(name="docs"))
 
         self.assertEqual(self.files(handoffs), [])
+
+    def test_the_upload_nothing_takes_stays_an_uncertain_exit(self):
+        handoffs = self.flow(UPLOAD.format(name=self.X), DOWNLOAD.format(name="docs"))
+
+        self.assertEqual([(row.name, row.uncertain) for row in handoffs.exits], [(self.X, True)])
 
     def test_a_download_by_ids_does_not(self):
         handoffs = self.flow(UPLOAD.format(name=self.X), download(**{"artifact-ids": "'7'"}))
 
         self.assertEqual(self.files(handoffs), [])
-
-    def test_only_an_upload_that_is_all_expression_is_taken(self):
-        handoffs = self.flow(UPLOAD.format(name="p-" + self.X), DOWNLOAD.format(name="docs"))
-
-        self.assertEqual(self.files(handoffs), [])
-
-    def test_a_download_that_an_upload_of_its_own_job_matches_gets_none(self):
-        handoffs = self.flow(
-            UPLOAD.format(name=self.X),
-            UPLOAD.format(name="docs") + DOWNLOAD.format(name="docs"),
-        )
-
-        self.assertEqual(self.files(handoffs), [])
-
-    def test_an_upload_that_comes_after_the_download_does_not_count_as_its_match(self):
-        handoffs = self.flow(
-            UPLOAD.format(name=self.X),
-            DOWNLOAD.format(name="docs") + UPLOAD.format(name="docs"),
-        )
-
-        self.assertEqual(self.files(handoffs), [(self.X,)])
 
 
 class MatrixNameTests(RepoCase):
@@ -1331,15 +1319,12 @@ class MatrixNameTests(RepoCase):
 
         self.assertEqual(handoffs.edges, [])
 
-    def test_an_unknown_matrix_gives_an_uncertain_edge_to_a_download_with_no_other_match(self):
+    def test_an_unknown_matrix_gives_an_uncertain_exit_and_no_edge_to_a_plain_download(self):
         handoffs = self.flow("        os: [a]\n", "docs")
 
         self.assertEqual(
-            (
-                [(edge.files, edge.uncertain) for edge in handoffs.edges],
-                [(row.name, row.uncertain) for row in handoffs.exits],
-            ),
-            ([(("${{ matrix.target }}",), True)], [("${{ matrix.target }}", True)]),
+            (handoffs.edges, [(row.name, row.uncertain) for row in handoffs.exits]),
+            ([], [("${{ matrix.target }}", True)]),
         )
 
     def test_a_download_with_a_better_match_gets_no_uncertain_edge(self):
@@ -2344,6 +2329,113 @@ class ExpansionCacheTests(RepoCase):
         self.assertEqual(sorted(calls), sorted(set(calls)))
 
 
+class OutputReadsTests(RepoCase):
+    def test_outputs_are_read_only_between_jobs_that_list_each_other_in_needs(self):
+        jobs = [job("j0")] + [job(f"j{i}", head=f"    needs: j{i - 1}\n") for i in range(1, 30)]
+        calls = []
+        real = flow._used_outputs
+
+        def counting(*args):
+            calls.append(args)
+            return real(*args)
+
+        with mock.patch.object(flow, "_used_outputs", counting):
+            self.workflow(wf(*jobs))
+
+        self.assertEqual(len(calls), 29)
+
+
+class CalledWorkflowUnknownTests(RepoCase):
+    def handoffs(self, callee: str, caller: str):
+        return (
+            self.read({".github/workflows/c.yml": callee, ".github/workflows/w.yml": caller})
+            .workflows["w"]
+            .handoffs
+        )
+
+    def test_an_entry_from_an_unknown_run_stays_uncertain_in_the_caller(self):
+        callee = "on: workflow_call\njobs:\n  d:\n    runs-on: x\n    steps:\n" + download(
+            name="dist", **{"run-id": "${{ inputs.previous }}", "github-token": "t"}
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+
+        entries = self.handoffs(callee, caller).entries
+
+        self.assertEqual([(row.name, row.uncertain) for row in entries], [("dist", True)])
+
+    def test_a_download_of_the_called_workflow_is_not_read_against_the_callers_outputs(self):
+        name = "p-${{ needs.v.outputs.n }}"
+        callee = (
+            "on: workflow_call\njobs:\n  v:\n    runs-on: x\n    outputs:\n      n: '2'\n"
+            "    steps:\n      - run: x\n  d:\n    runs-on: x\n    needs: v\n    steps:\n"
+            + DOWNLOAD.format(name=name)
+        )
+        caller = (
+            "on: push\njobs:\n  v:\n    runs-on: x\n    outputs:\n      n: '1'\n"
+            "    steps:\n      - run: x\n"
+            + job("build", UPLOAD.format(name=name), head="    needs: v\n")
+            + "  use:\n    needs: build\n    uses: ./.github/workflows/c.yml\n"
+        )
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual(
+            [(e.consumer, e.uncertain) for e in handoffs.edges if e.files], [("use", True)]
+        )
+
+    def test_an_env_the_called_workflow_leaves_unresolved_is_not_the_callers(self):
+        name = "p-${{ env.X }}"
+        callee = (
+            "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    env:\n"
+            "      X: ${{ github.ref_name }}\n    steps:\n" + UPLOAD.format(name=name)
+        )
+        caller = (
+            "on: push\nenv:\n  X: caller\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+            + job("deploy", DOWNLOAD.format(name=name), head="    needs: build\n")
+        )
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual([e.uncertain for e in handoffs.edges], [True])
+
+
+class ExpandedNamesAgainstAnExpressionTests(RepoCase):
+    def test_every_spelt_out_name_is_tried_against_a_name_with_an_expression(self):
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="${{ matrix.a }}"), head=matrix(a="[p, q]")),
+                job(
+                    "deploy", DOWNLOAD.format(name="${{ github.sha }}p"), head="    needs: build\n"
+                ),
+            )
+        )
+
+        self.assertEqual([edge.uncertain for edge in w.handoffs.edges], [True])
+
+    def test_plain_names_are_never_compared_in_depth(self):
+        values = "[a0, a1, a2, a3, a4, a5, a6, a7]"
+        other = "[b0, b1, b2, b3, b4, b5, b6, b7]"
+        w = wf(
+            job("build", UPLOAD.format(name="${{ matrix.a }}"), head=matrix(a=values)),
+            job(
+                "deploy",
+                DOWNLOAD.format(name="${{ matrix.b }}"),
+                head=matrix(b=other) + "    needs: build\n",
+            ),
+        )
+        calls = []
+        real = flow._ends_agree
+
+        def counting(*args):
+            calls.append(args)
+            return real(*args)
+
+        with mock.patch.object(flow, "_ends_agree", counting):
+            self.workflow(w)
+
+        self.assertEqual(calls, [])
+
+
 class NameEndsTests(RepoCase):
     def edges(self, upload: str, download: str):
         w = self.workflow(
@@ -2373,6 +2465,207 @@ class NameEndsTests(RepoCase):
         self.assertEqual(
             self.edges("x-${{ github.sha }}", "x-y-${{ github.ref }}"),
             [(("x-${{ github.sha }}",), True)],
+        )
+
+
+class ReferenceBoundaryTests(RepoCase):
+    def edges(self, expression: str):
+        name = f"d-${{{{ {expression} }}}}"
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name=name)),
+                job("deploy", DOWNLOAD.format(name=name), head="    needs: build\n"),
+            )
+        )
+        return [(edge.files, edge.uncertain) for edge in w.handoffs.edges], w.handoffs.exits
+
+    def test_a_context_word_after_a_dot_or_a_hyphen_is_not_a_reference_of_its_own(self):
+        for expression in (
+            "inputs.env",
+            "github.event.inputs.version",
+            "inputs.build-env",
+            "needs.build.outputs.job",
+            "vars.runner",
+        ):
+            with self.subTest(expression):
+                edges, exits = self.edges(expression)
+
+                self.assertEqual(([uncertain for _, uncertain in edges], exits), ([False], []))
+
+
+class CachedMatchTests(RepoCase):
+    def test_the_same_download_in_two_jobs_is_decided_for_each(self):
+        same = DOWNLOAD.format(name="${{ matrix.os }}")
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="a")),
+                job("one", same, head=matrix(os="[a]") + "    needs: build\n"),
+                job("two", same, head=matrix(os="[b]") + "    needs: build\n"),
+            )
+        )
+
+        self.assertEqual([edge.consumer for edge in w.handoffs.edges], ["one"])
+
+    def test_the_same_upload_in_two_jobs_is_decided_for_each(self):
+        same = UPLOAD.format(name="${{ matrix.os }}")
+        w = self.workflow(
+            wf(
+                job("one", same, head=matrix(os="[a]")),
+                job("two", same, head=matrix(os="[b]")),
+                job("deploy", DOWNLOAD.format(name="a"), head="    needs: [one, two]\n"),
+            )
+        )
+
+        self.assertEqual([edge.producer for edge in w.handoffs.edges], ["one"])
+
+
+class UnknownMatrixRowTests(RepoCase):
+    def edges(self, head: str):
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="${{ matrix.k }}"), head=head),
+                job("deploy", DOWNLOAD.format(name="a"), head="    needs: build\n"),
+            )
+        )
+        return [(edge.files, edge.uncertain) for edge in w.handoffs.edges]
+
+    def test_an_exclude_entry_that_is_an_expression_is_ignored(self):
+        head = matrix(k="[a, b]", exclude="[{k: '${{ inputs.x }}'}]")
+
+        self.assertEqual(self.edges(head), [(("${{ matrix.k }}",), False)])
+
+    def test_an_include_row_that_is_not_a_mapping_leaves_the_name_as_written(self):
+        self.assertEqual(self.edges(matrix(k="[a]", include="[3]")), [])
+
+    def test_an_include_row_with_an_expression_for_the_used_key_leaves_the_name_as_written(self):
+        head = matrix(k="[a]", include="[{k: '${{ inputs.x }}'}]")
+
+        self.assertEqual(self.edges(head), [])
+
+    def test_an_include_key_in_capitals_is_the_key_in_lower_case(self):
+        head = matrix(k="[b]", include="[{K: a}]")
+
+        self.assertEqual(self.edges(head), [(("${{ matrix.k }}",), False)])
+
+
+class PlainNamesBeyondThePairLimitTests(RepoCase):
+    def test_plain_names_are_compared_whatever_their_number(self):
+        eight = "[v0, v1, v2, v3, v4, v5, v6, v7]"
+        w = self.workflow(
+            wf(
+                job(
+                    "build",
+                    UPLOAD.format(name="${{ matrix.a }}-${{ matrix.b }}"),
+                    head=matrix(a=eight, b=eight),
+                ),
+                job(
+                    "deploy",
+                    DOWNLOAD.format(name="${{ matrix.c }}-${{ matrix.d }}"),
+                    head=matrix(c=eight, d=eight) + "    needs: build\n",
+                ),
+            )
+        )
+
+        self.assertEqual([edge.uncertain for edge in w.handoffs.edges], [False])
+
+
+class CalledWorkflowOpaqueTests(RepoCase):
+    def handoffs(self, callee: str, caller: str):
+        return (
+            self.read({".github/workflows/c.yml": callee, ".github/workflows/w.yml": caller})
+            .workflows["w"]
+            .handoffs
+        )
+
+    def test_an_unresolved_matrix_key_is_not_read_against_the_callers_matrix(self):
+        callee = (
+            "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    strategy:\n      matrix:\n"
+            "        os: ${{ fromJson(inputs.l) }}\n    steps:\n"
+            + UPLOAD.format(name="bin-${{ matrix.os }}")
+        )
+        caller = (
+            "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+            "    strategy:\n      matrix:\n        os: [x86, arm]\n"
+            + job("deploy", DOWNLOAD.format(name="bin-x86"), head="    needs: build\n")
+        )
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual(
+            [(e.files, e.uncertain) for e in handoffs.edges], [(("bin-${{ matrix.os }}",), True)]
+        )
+
+    def test_the_same_unresolved_matrix_expression_in_the_caller_is_not_the_same_artifact(self):
+        name = "bin-${{ matrix.os }}"
+        callee = (
+            "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    strategy:\n      matrix:\n"
+            "        os: ${{ fromJson(inputs.l) }}\n    steps:\n" + UPLOAD.format(name=name)
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n" + job(
+            "deploy",
+            DOWNLOAD.format(name=name),
+            head="    needs: build\n" + matrix(os="[x86]"),
+        )
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual([edge.uncertain for edge in handoffs.edges], [True])
+
+    def test_an_output_of_a_job_of_the_called_workflow_is_not_one_of_the_callers(self):
+        name = "p-${{ needs.v.outputs.n }}"
+        callee = (
+            "on: workflow_call\njobs:\n  v:\n    runs-on: x\n    outputs:\n      n: '2'\n"
+            "    steps:\n      - run: x\n  b:\n    runs-on: x\n    needs: v\n    steps:\n"
+            + UPLOAD.format(name=name)
+        )
+        caller = (
+            "on: push\njobs:\n  v:\n    runs-on: x\n    outputs:\n      n: '1'\n"
+            "    steps:\n      - run: x\n  build:\n    needs: v\n"
+            "    uses: ./.github/workflows/c.yml\n"
+            + job("deploy", DOWNLOAD.format(name=name), head="    needs: [v, build]\n")
+        )
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual(
+            [(e.producer, e.uncertain) for e in handoffs.edges if e.files], [("build", True)]
+        )
+
+    def test_an_exit_an_uncertain_match_takes_stays_uncertain_once_its_name_is_spelt_out(self):
+        callee = (
+            "on: workflow_call\nenv:\n  N: out\njobs:\n  u:\n    runs-on: x\n    steps:\n"
+            + UPLOAD.format(name="x-${{ env.N }}")
+            + "  d:\n    runs-on: x\n    needs: u\n    steps:\n"
+            + DOWNLOAD.format(name="x-${{ github.ref }}")
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual([(row.name, row.uncertain) for row in handoffs.exits], [("x-out", True)])
+
+    def test_an_exit_that_was_uncertain_only_for_its_expression_is_certain_once_spelt_out(self):
+        callee = (
+            "on: workflow_call\nenv:\n  N: out\njobs:\n  u:\n    runs-on: x\n    steps:\n"
+            + UPLOAD.format(name="${{ env.N }}")
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual([(row.name, row.uncertain) for row in handoffs.exits], [("out", False)])
+
+    def test_an_exit_that_is_still_an_expression_stays_uncertain(self):
+        callee = (
+            "on: workflow_call\nenv:\n  N: out\njobs:\n  u:\n    runs-on: x\n    steps:\n"
+            + UPLOAD.format(name="${{ env.N }}-${{ github.sha }}")
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+
+        handoffs = self.handoffs(callee, caller)
+
+        self.assertEqual(
+            [(row.name, row.uncertain) for row in handoffs.exits], [("out-${{ github.sha }}", True)]
         )
 
 

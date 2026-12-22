@@ -205,9 +205,12 @@ Notes:
      `${{ matrix.<k> }}` becomes the value of `k` in every combination of that job's
      `strategy.matrix`: an `include` row extends the combinations it agrees with, or is one more
      combination, and a literal `exclude` removes the ones it matches. A key with any expression or
-     non-text value, an `include` that is an expression, or more than 64 combinations is left as
-     written, and so is a `pattern`, which is neither traced nor expanded. A name written in a called
-     workflow is read there, with that workflow's own matrix and `env`, before the caller sees it.
+     non-text value, an `include` that is an expression, an `include` or `exclude` that names a
+     matrix key the name does not use, or more than 64 combinations is left as written, and so is a
+     `pattern`, which is neither traced nor expanded. A name written in a called workflow is read
+     there, with that workflow's own matrix and `env` (a job `env` key that is not plain text hides
+     the workflow's), before the caller sees it; what it leaves unresolved is never read against the
+     caller and matches only as `uncertain`.
   4. The same expression on both sides is one artifact; it does not cover globs. It is certain when
      its value is the same for the whole run (`github.*` except `job` and `action*`, `needs.*`,
      `inputs.*`, `vars.*`, an `env` key of the workflow that no job redefines, a `matrix` key defined
@@ -220,11 +223,9 @@ Notes:
      `digests-${{ x }}` for certain). A name that is only expressions matches nothing else.
   7. A download named by an output of the uploading job that cannot be read (the job calls a
      workflow, or sets the output from a local action) takes that job's uploads, `uncertain`.
-  8. Last resort: a download with a plain name that matches no upload it can follow takes the
-     uploads named only by an expression, `uncertain`.
   Rare patterns are left as a guess instead of being traced further.
 - `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only by rules 4 (not
-  shared), 6, 7 or 8, on a `run-artifact` exit whose name holds an expression or that such a match takes
+  shared), 6 or 7, on a `run-artifact` exit whose name holds an expression or that such a match takes
   (it stays an exit, so the guess never hides it), and on an entry from another run that is only known
   at run time: each rests on a guess about a value known only when the workflow runs.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step

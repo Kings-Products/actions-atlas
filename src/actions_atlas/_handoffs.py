@@ -171,7 +171,9 @@ class Engine:
             for nested in inner.values():
                 scan.take_files(nested, (kind,), same_workflow=False, rename=rename)
         flow = Flow(called, inner)
-        scan.take_rows(flow.exits(), flow.entries(), f"workflow {target.key}", rename)
+        scan.take_rows(
+            flow.exits(), flow.entries(), f"workflow {target.key}", rename, flow.guessed_exits()
+        )
 
     def _scan_steps(
         self, steps: Any, context: Context, via: str | None, stack: _Stack, scan: Scan

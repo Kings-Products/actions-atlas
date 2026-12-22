@@ -14,7 +14,8 @@ a value only known when the workflow runs.
    then each `${{ matrix.<k> }}` is replaced by the value of k in every combination of the job's
    matrix. A key whose values are not all literal, or too many combinations, is left as written.
    A `pattern` is neither traced nor expanded. A name written in a called workflow is read there,
-   with its own matrix and `env`, before the caller sees it.
+   with its own matrix and `env`, before the caller sees it; what it leaves unresolved is never
+   read against the caller, so it matches only as UNCERTAIN.
 4. The same expression written on both sides is one artifact: CERTAIN when its value is the same
    for the whole run (always so inside one job), UNCERTAIN otherwise (see `_is_shared`). It does
    not cover globs.
@@ -24,13 +25,12 @@ a value only known when the workflow runs.
    matches nothing else.
 7. An output of the uploading job that could not be followed may be any upload of that job:
    UNCERTAIN.
-8. Last resort: a download with a plain name that no upload it can follow matches takes the
-   uploads named only by an expression: UNCERTAIN.
 """
 
 import fnmatch
+import itertools
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import Any
@@ -57,7 +57,7 @@ _EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 _STRING = re.compile(r"'[^']*'")
 _REFERENCE = re.compile(r"(?<![\w.-])([a-z]+)\.([\w-]+)")
 _CONTEXT = re.compile(
-    r"\b(?:github|needs|inputs|vars|env|matrix|steps|runner|job|jobs|secrets|strategy)\b"
+    r"(?<![\w.-])(?:github|needs|inputs|vars|env|matrix|steps|runner|job|jobs|secrets|strategy)\b"
 )
 _MAX_PAIRS = 64
 _STEP_ARTIFACT_ID = re.compile(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.artifact-id\s*\}\}", re.I)
@@ -177,16 +177,24 @@ class Scan:
         entries: list[Handoff],
         via: str | None,
         rename: Renamer = _keep,
+        guessed: Collection[Handoff] = (),
     ) -> None:
         """Add the rows of a nested scan as this job's own, each once; `via` replaces theirs.
 
         `rename` spells the names of the run artifacts like `take_files` does, so a row keeps
-        the name of the file it stands for.
+        the name of the file it stands for. A row that was uncertain only because its name held
+        an expression stops being so when the name is spelt out; one in `guessed`, uncertain
+        because an uncertain match takes it, stays so.
         """
         for found, kept in ((exits, self.exits), (entries, self.entries)):
             for row in found:
                 for name in rename(row.job, row.name):
-                    cleared = row.uncertain and name != row.name and not has_expression(name)
+                    cleared = (
+                        row.uncertain
+                        and row not in guessed
+                        and name != row.name
+                        and not has_expression(name)
+                    )
                     moved = replace(
                         row, job=self.job, name=name, uncertain=row.uncertain and not cleared
                     )
@@ -194,6 +202,16 @@ class Scan:
                         moved = replace(moved, via=via)
                     if moved not in kept:
                         kept.append(moved)
+
+
+@dataclass(frozen=True, slots=True)
+class _Side:
+    """One name of a match: its job, as written, read through outputs, and spelt out."""
+
+    job: str
+    name: str
+    read: str
+    names: list[str]
 
 
 class Match(IntEnum):
@@ -214,9 +232,11 @@ class Flow:
     def __init__(self, workflow: Workflow, scans: Mapping[str, Scan]) -> None:
         self._workflow = workflow
         self._scans = scans
-        self._before = {job_id: _ancestors(workflow, job_id) for job_id in workflow.jobs}
+        self._direct = _direct_needs(workflow)
+        self._before = {job_id: _ancestors(self._direct, job_id) for job_id in workflow.jobs}
         self._traced = _traced_outputs(workflow, scans)
-        self._orphans: set[tuple[str, Download]] | None = None
+        self._calls = {job_id for job_id, job in workflow.jobs.items() if "uses" in job}
+        self._downloads = {job_id: scan.downloads for job_id, scan in scans.items()}
         self._matrices = {job_id: Matrix(job) for job_id, job in workflow.jobs.items()}
         self._matches: dict[tuple[Download, str, str, str], Match] = {}
         self._expansions: dict[tuple[str, str], list[str]] = {}
@@ -229,12 +249,14 @@ class Flow:
         """
         edges = []
         for job_id, job in self._workflow.jobs.items():
-            direct = _direct_needs(self._workflow, job_id)
+            direct = self._direct[job_id]
             for producer in sorted(self._before[job_id]):
                 files, guessed = self._files_between(producer, job_id)
-                values = _used_outputs(job, producer, self._workflow.jobs[producer])
-                if producer not in direct:
-                    values = []
+                values = (
+                    _used_outputs(job, producer, self._workflow.jobs[producer])
+                    if producer in direct
+                    else []
+                )
                 if files or values:
                     edges.append(Edge(producer, job_id, tuple(files), tuple(values), guessed))
         return edges
@@ -244,23 +266,32 @@ class Flow:
 
         An artifact only an uncertain match takes stays, flagged `uncertain`.
         """
-        found: dict[Handoff, None] = {}
-        for scan in self._scans.values():
-            for row in scan.exits:
-                taken = (
-                    self._taken(row.job, row.name)
-                    if row.kind == HandoffKind.RUN_ARTIFACT
-                    else Match.NONE
-                )
-                if taken is Match.NONE:
-                    found.setdefault(row)
-                elif taken is Match.UNCERTAIN:
-                    found.setdefault(replace(row, uncertain=True))
-        return list(found)
+        return [
+            replace(row, uncertain=True) if taken is Match.UNCERTAIN else row
+            for row, taken in self._exit_matches().items()
+            if taken is not Match.CERTAIN
+        ]
+
+    def guessed_exits(self) -> set[Handoff]:
+        """Return the exits an uncertain match takes, flagged as `exits` flags them."""
+        return {
+            replace(row, uncertain=True)
+            for row, taken in self._exit_matches().items()
+            if taken is Match.UNCERTAIN
+        }
 
     def entries(self) -> list[Handoff]:
         """Return what enters the run, each row once."""
         return list(dict.fromkeys(row for scan in self._scans.values() for row in scan.entries))
+
+    def _exit_matches(self) -> dict[Handoff, Match]:
+        """Map each row a job sends out to how surely a download takes what it stands for."""
+        found: dict[Handoff, Match] = {}
+        for scan in self._scans.values():
+            for row in scan.exits:
+                is_artifact = row.kind == HandoffKind.RUN_ARTIFACT
+                found.setdefault(row, self._taken(row.job, row.name) if is_artifact else Match.NONE)
+        return found
 
     def _files_between(self, producer: str, consumer: str) -> tuple[list[str], bool]:
         """Return the artifacts of `producer` the consumer downloads, and whether one is a guess."""
@@ -285,51 +316,18 @@ class Flow:
         takes = []
         for download in self._runnable(producer, name, consumer):
             match = self._match(download, producer, consumer, name)
-            if match is Match.NONE and self._is_orphan(consumer, download):
-                match = self._last_resort(download, producer, consumer, name)
             if match is not Match.NONE:
                 takes.append(match)
         return takes
 
     def _runnable(self, producer: str, name: str, consumer: str) -> list[Download]:
         """Return the downloads of `consumer` that can run after `producer` uploads `name`."""
+        if consumer != producer:
+            return self._downloads[consumer] if producer in self._before[consumer] else []
         files = list(self._scans[consumer].files)
-        if consumer == producer:
-            upload = Upload(name)
-            files = files[files.index(upload) + 1 :] if upload in files else []
-        elif producer not in self._before[consumer]:
-            return []
-        return [item for item in files if isinstance(item, Download)]
-
-    def _is_orphan(self, consumer: str, download: Download) -> bool:
-        """Tell whether a download matches no upload it can follow, even an uncertain one."""
-        if self._orphans is None:
-            self._orphans = {
-                (consumer, download)
-                for consumer, scan in self._scans.items()
-                for download in scan.downloads
-                if not self._has_match(consumer, download)
-            }
-        return (consumer, download) in self._orphans
-
-    def _has_match(self, consumer: str, download: Download) -> bool:
-        """Tell whether some upload the download can follow matches it, without the last resort."""
-        for producer in (*self._before[consumer], consumer):
-            for name in dict.fromkeys(self._scans[producer].uploads):
-                if (
-                    download in self._runnable(producer, name, consumer)
-                    and self._match(download, producer, consumer, name) is not Match.NONE
-                ):
-                    return True
-        return False
-
-    def _last_resort(self, download: Download, producer: str, consumer: str, name: str) -> Match:
-        """Rule 8: a plain-named download meets an upload that is only expressions."""
-        wanted = download.name
-        if wanted is None or has_expression(wanted):
-            return Match.NONE
-        opaque = any(only_expressions(text) for text in self._expand(producer, name))
-        return Match.UNCERTAIN if opaque else Match.NONE
+        upload = Upload(name)
+        later = files[files.index(upload) + 1 :] if upload in files else []
+        return [item for item in later if isinstance(item, Download)]
 
     def _match(self, download: Download, producer: str, consumer: str, name: str) -> Match:
         """Tell how surely a download takes the artifact `name` uploaded by job `producer`."""
@@ -345,56 +343,57 @@ class Flow:
             return Match.CERTAIN if traced else Match.NONE
         if download.name is None and download.pattern is None:
             return Match.CERTAIN
-        upload = through_output(self._workflow, name)
-        ups = self._expand(producer, upload)
+        up = self._side(producer, name)
         if download.name is None:
-            return max(_pattern_match(text, download.pattern or "") for text in ups)
-        wanted = through_output(self._workflow, download.name)
-        downs = self._expand(consumer, wanted)
-        if len(ups) * len(downs) > _MAX_PAIRS:
-            ups, downs = [upload], [wanted]
-        best = self._same_expression_match(
-            download, name, (upload, wanted), (ups, downs), (producer, consumer)
-        )
+            return max(_pattern_match(text, download.pattern or "") for text in up.names)
+        down = self._side(consumer, download.name)
+        if len(up.names) * len(down.names) > _MAX_PAIRS and any(
+            has_expression(text) for text in (*up.names, *down.names)
+        ):
+            up, down = replace(up, names=[up.read]), replace(down, names=[down.read])
+        best = self._same_expression_match(up, down)
         if best is not Match.CERTAIN:
-            best = max(best, _name_match(ups, downs))
-        if best is Match.NONE and self._is_unfollowed(download.name, wanted, producer):
+            best = max(best, _name_match(up.names, down.names))
+        if best is Match.NONE and self._is_unfollowed(download.name, down.read, producer):
             return Match.UNCERTAIN
         return best
 
-    def _same_expression_match(
-        self,
-        download: Download,
-        name: str,
-        read: tuple[str, str],
-        expanded: tuple[list[str], list[str]],
-        jobs: tuple[str, str],
-    ) -> Match:
+    def _side(self, job_id: str, name: str) -> "_Side":
+        """Read a name of a job. What a called workflow wrote was read there, so it stays as is."""
+        if job_id in self._calls:
+            return _Side(job_id, name, name, [name])
+        read = through_output(self._workflow, name)
+        return _Side(job_id, name, read, self._expand(job_id, read))
+
+    def _same_expression_match(self, up: "_Side", down: "_Side") -> Match:
         """Rule 4: the surest answer for names that are the same expression on both sides.
 
         The raw names count too, since reading an output can turn two different expressions into
         one; a download named by an output of the uploading job is the same value as the upload.
         """
-        pairs = {spelling(down): down for down in expanded[1]}
-        found = [up for up in expanded[0] if has_expression(up) and spelling(up) in pairs]
-        raw = (name, download.name or "")
-        if raw != read and has_expression(raw[0]) and same_expressions(*raw):
-            found.append(raw[0])
+        spellings = {spelling(text) for text in down.names}
+        found = [text for text in up.names if has_expression(text) and spelling(text) in spellings]
+        if (
+            (up.name, down.name) != (up.read, down.read)
+            and has_expression(up.name)
+            and same_expressions(up.name, down.name)
+        ):
+            found.append(up.name)
+        followed = self._is_output_of(down.name, up.job)
         best = Match.NONE
         for text in found:
-            followed = self._is_output_of(raw[1], jobs[0])
-            best = max(best, Match.CERTAIN if followed else self._same_expression(text, *jobs))
+            best = max(best, Match.CERTAIN if followed else self._same_expression(text, up, down))
         return best
 
-    def _same_expression(self, text: str, producer: str, consumer: str) -> Match:
+    def _same_expression(self, text: str, up: "_Side", down: "_Side") -> Match:
         """Rule 4: the same expression on both sides, CERTAIN when it holds for the whole run.
 
         In one job it is the same value whatever it is, bar a step that changes it in between.
         """
-        if producer == consumer:
+        if up.job == down.job:
             return Match.CERTAIN
         shared = all(
-            self._is_shared(found.group(1), producer, consumer)
+            self._is_shared(found.group(1), up.job, down.job)
             for found in _EXPRESSION.finditer(text)
         )
         return Match.CERTAIN if shared else Match.UNCERTAIN
@@ -411,11 +410,14 @@ class Flow:
         references = _REFERENCE.findall(text)
         if "[" in text or "hashfiles" in text or len(references) != len(_CONTEXT.findall(text)):
             return False
+        nested = producer in self._calls or consumer in self._calls
         for context, key in references:
-            if context in ("needs", "inputs", "vars"):
+            if context == "vars" or (context in ("needs", "inputs") and not nested):
                 continue
             if context == "github" and key != "job" and not key.startswith("action"):
                 continue
+            if nested:
+                return False
             if context == "env" and self._is_workflow_env(key, producer, consumer):
                 continue
             if context == "matrix" and self._matrices[producer].shares(
@@ -456,16 +458,21 @@ class Flow:
 def _name_match(ups: list[str], downs: list[str]) -> Match:
     """Rules 5 and 6 for two lists of names: equal plain names, else names that could be equal.
 
-    A pair with an expression is only compared closely when the text before the first expression
-    and after the last one can agree, which almost always settles it.
+    Plain names are compared as sets. A pair with an expression is only compared closely when the
+    text before the first expression and after the last one can agree, which almost always settles
+    it.
     """
-    plain = {text for text in ups if not has_expression(text)}
-    if plain & {text for text in downs if not has_expression(text)}:
+    plain_ups = {text for text in ups if not has_expression(text)}
+    plain_downs = {text for text in downs if not has_expression(text)}
+    if plain_ups & plain_downs:
         return Match.CERTAIN
-    for up in ups:
-        for down in downs:
-            if _ends_agree(up, down) and names_match(up, down):
-                return Match.UNCERTAIN
+    vague_ups = [text for text in ups if text not in plain_ups]
+    vague_downs = [text for text in downs if text not in plain_downs]
+    pairs = itertools.chain(
+        itertools.product(vague_ups, downs), itertools.product(plain_ups, vague_downs)
+    )
+    if any(_ends_agree(up, down) and names_match(up, down) for up, down in pairs):
+        return Match.UNCERTAIN
     return Match.NONE
 
 
@@ -507,25 +514,23 @@ def _traced_outputs(
     return traced
 
 
-def _direct_needs(workflow: Workflow, job_id: str) -> set[str]:
-    """Return the ids of the jobs `job_id` lists in `needs`, matched without regard to case."""
-    return _job_ids(workflow, _needs(workflow.jobs[job_id]))
-
-
-def _job_ids(workflow: Workflow, names: list[str]) -> set[str]:
-    """Return the jobs of the workflow that the names point at; job ids are case-insensitive."""
+def _direct_needs(workflow: Workflow) -> dict[str, set[str]]:
+    """Return, for each job, the ids of the jobs it lists in `needs`; job ids ignore case."""
     by_lower: dict[str, list[str]] = {}
     for job_id in workflow.jobs:
         by_lower.setdefault(job_id.lower(), []).append(job_id)
-    return {job_id for name in names for job_id in by_lower.get(name.lower(), [])}
+    return {
+        job_id: {found for name in _needs(job) for found in by_lower.get(name.lower(), [])}
+        for job_id, job in workflow.jobs.items()
+    }
 
 
-def _ancestors(workflow: Workflow, job_id: str) -> set[str]:
+def _ancestors(direct: Mapping[str, set[str]], job_id: str) -> set[str]:
     """Return the jobs `job_id` waits for, through `needs` of any depth, except itself."""
     found: set[str] = set()
     pending = [job_id]
     while pending:
-        for need in _direct_needs(workflow, pending.pop()):
+        for need in direct[pending.pop()]:
             if need not in found:
                 found.add(need)
                 pending.append(need)
