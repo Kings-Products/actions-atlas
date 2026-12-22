@@ -9,11 +9,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import __version__
+from . import __version__, _gitinfo
 from ._rules import ConfigError
+from .model import Model
 from .reader import read_repository
+from .render import OptionsError, SiteOptions, Style, build_site, load_coverage
 
-NOT_IMPLEMENTED_EXIT_CODE = 2
 USAGE_EXIT_CODE = 2
 WRITE_ERROR_EXIT_CODE = 1
 
@@ -36,23 +37,58 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subcommands = parser.add_subparsers(dest="command", required=True)
 
-    build = subcommands.add_parser("build", help="build the reference site of a repository")
-    build.add_argument("repo", type=Path, help="path of the GitHub Actions repository to read")
-    build.add_argument("-o", "--output", type=Path, required=True, help="folder of the site")
+    _add_build_arguments(
+        subcommands.add_parser("build", help="build the reference site of a repository")
+    )
 
     inspect = subcommands.add_parser("inspect", help="print the model of a repository as JSON")
-    inspect.add_argument("repo", type=Path, help="path of the GitHub Actions repository to read")
+    _add_read_arguments(inspect)
     inspect.add_argument("-o", "--output", type=Path, help="write the JSON here instead of stdout")
-    inspect.add_argument(
+    return parser
+
+
+def _add_read_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the arguments that decide how a repository is read."""
+    parser.add_argument("repo", type=Path, help="path of the GitHub Actions repository to read")
+    parser.add_argument(
         "--repository",
         metavar="OWNER/NAME",
         type=repository_name,
         help="own repository, to recognise its references (default: origin remote)",
     )
-    inspect.add_argument(
+    parser.add_argument(
         "--config", type=Path, help="handoff rules file (default: actions-atlas.yml in the repo)"
     )
-    return parser
+
+
+def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the arguments of `build`."""
+    _add_read_arguments(parser)
+    parser.add_argument("-o", "--output", type=Path, required=True, help="folder of the site")
+    parser.add_argument(
+        "--ref",
+        help="git ref in usage snippets and source links (default: the major of the version, "
+        "else the version, else the default branch)",
+    )
+    parser.add_argument(
+        "--coverage",
+        type=Path,
+        metavar="FILE.json",
+        help="JSON object that maps an action key to its test coverage percent",
+    )
+    parser.add_argument(
+        "--style",
+        default=Style.DEFAULT,
+        metavar="NAME|FILE.css",
+        help="built-in style name, or a CSS file loaded after the default one",
+    )
+    parser.add_argument(
+        "--embed", action="store_true", help="omit the sidebar and the theme toggle"
+    )
+    parser.add_argument(
+        "--base-url",
+        help="prefix every internal link and asset with this URL instead of relative links",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -62,25 +98,54 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: The arguments after the program name; defaults to `sys.argv`.
 
     Returns:
-        The exit code: 0 on success, 2 for a usage error or the unimplemented `build`, 1 when the
-        output cannot be written.
+        The exit code: 0 on success, 2 for a usage error, 1 when the output cannot be written.
     """
     args = build_parser().parse_args(argv)
     if args.command == "inspect":
         return _inspect(args.repo, args.output, args.repository, args.config)
-    print("actions-atlas: 'build' is not implemented yet", file=sys.stderr)
-    return NOT_IMPLEMENTED_EXIT_CODE
+    return _build(args)
+
+
+def _read_model(repo: Path, repository: str | None, config: Path | None) -> Model | None:
+    """Read `repo`, or report why it cannot be read on stderr and return `None`."""
+    if not repo.is_dir():
+        print(f"actions-atlas: {repo} is not a folder", file=sys.stderr)
+        return None
+    try:
+        return read_repository(repo, repository, config)
+    except ConfigError as error:
+        print(f"actions-atlas: {error}", file=sys.stderr)
+        return None
+
+
+def _build(args: argparse.Namespace) -> int:
+    """Read the repository and write its site."""
+    model = _read_model(args.repo, args.repository, args.config)
+    if model is None:
+        return USAGE_EXIT_CODE
+    try:
+        options = SiteOptions(
+            ref=args.ref,
+            default_branch=_gitinfo.default_branch(args.repo),
+            coverage=load_coverage(args.coverage) if args.coverage else None,
+            style=args.style,
+            embed=args.embed,
+            base_url=args.base_url,
+        )
+        build_site(model, args.output, options, args.repo.resolve().name)
+    except OptionsError as error:
+        print(f"actions-atlas: {error}", file=sys.stderr)
+        return USAGE_EXIT_CODE
+    except OSError as error:
+        print(f"actions-atlas: cannot write {args.output}: {error}", file=sys.stderr)
+        return WRITE_ERROR_EXIT_CODE
+    return 0
 
 
 def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
     """Print or save the JSON model of `repo`."""
-    if not repo.is_dir():
-        print(f"actions-atlas: {repo} is not a folder", file=sys.stderr)
-        return USAGE_EXIT_CODE
-    try:
-        model = read_repository(repo, repository, config)
-    except ConfigError as error:
-        print(f"actions-atlas: {error}", file=sys.stderr)
+    model = _read_model(repo, repository, config)
+    if model is None:
         return USAGE_EXIT_CODE
     text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n"
     try:

@@ -1,0 +1,77 @@
+"""How the jobs of a workflow are shown: runner label, operating system and class."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..model import RunnerOs as Os
+from ._context import SiteContext, UsesKind
+from ._links import PageLinks
+from ._text import as_list, mapping
+from ._views import Runner, RunnerIcon
+
+OS_CLASS_CALL = "call"
+OS_CLASS_NONE = "none"
+OS_CLASS_EXPRESSION = "expr"
+_OS_LABEL = {Os.LINUX: "Linux", Os.WINDOWS: "Windows", Os.MACOS: "macOS"}
+_OS_ICON = {
+    Os.LINUX: "linux",
+    Os.WINDOWS: "windows",
+    Os.MACOS: "macos",
+    Os.EXPRESSION: "variable",
+}
+_LISTED_OS = (Os.LINUX, Os.WINDOWS, Os.MACOS)
+
+
+def runs_on_text(job: dict[str, Any]) -> str | None:
+    """The `runs-on` of a job as one line: labels joined, or the runner group name."""
+    declared = job.get("runs-on")
+    if isinstance(declared, dict):
+        labels = declared.get("labels")
+        declared = labels if labels else declared.get("group")
+    if declared is None:
+        return None
+    return ", ".join(map(str, as_list(declared)))
+
+
+def os_class(job: dict[str, Any]) -> str:
+    """CSS suffix of a job card: its system, `call`, `expr`, `none` or `unknown`."""
+    if "uses" in job:
+        return OS_CLASS_CALL
+    system = job.get("os", Os.NONE)
+    return OS_CLASS_EXPRESSION if system == Os.EXPRESSION else str(system)
+
+
+def job_runner(ctx: SiteContext, links: PageLinks, job: dict[str, Any]) -> Runner | None:
+    """The runner line of a job: the reusable workflow it calls, or the machine it runs on."""
+    if "uses" in job:
+        target = ctx.resolve_uses(job["uses"])
+        local = target.kind is UsesKind.WORKFLOW
+        label = target.target if local else str(job["uses"])
+        href = links.workflow(target.target) if local else target.target
+        return Runner(label, f"Calls the reusable workflow {label}", "workflow", href)
+    label = runs_on_text(job)
+    if label is None:
+        return None
+    system = job.get("os", Os.NONE)
+    name = _OS_LABEL.get(system, "Expression" if system == Os.EXPRESSION else "Runner")
+    return Runner(label, f"{name}: {label}", _OS_ICON.get(system))
+
+
+def runner_icons(jobs: dict[str, Any]) -> tuple[RunnerIcon, ...]:
+    """One icon per operating system the jobs run on, in a fixed order."""
+    labels: dict[Os, set[str]] = {}
+    for job in map(mapping, jobs.values()):
+        system = job.get("os")
+        text = runs_on_text(job)
+        if system in _LISTED_OS and text:
+            labels.setdefault(Os(system), set()).add(text)
+    return tuple(
+        RunnerIcon(
+            str(system),
+            _OS_LABEL[system],
+            f"{_OS_LABEL[system]}: {', '.join(sorted(labels[system]))}",
+        )
+        for system in _LISTED_OS
+        if system in labels
+    )
