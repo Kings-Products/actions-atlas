@@ -8,14 +8,18 @@ the repository's own files, are never at risk.
 from __future__ import annotations
 
 import json
+import os
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ._options import OptionsError
 
 MANIFEST_NAME = ".actions-atlas.json"
 _TOOL = "actions-atlas"
+# Every file is written under this short name in its own folder and then renamed onto its target,
+# so the name of a long page never overflows the limit of the file system.
+TEMP_NAME = ".atlas-tmp"
 
 
 def prepare_output(
@@ -54,6 +58,10 @@ def prepare_output(
     if not any(folder.iterdir()):
         return ()
     manifest = folder / MANIFEST_NAME
+    if manifest.is_symlink():
+        raise OptionsError(
+            f"{manifest} is a symbolic link; remove it or pick another output folder"
+        )
     if not manifest.is_file():
         raise OptionsError(
             f"{output} is not empty and was not made by actions-atlas; pick an empty folder"
@@ -70,22 +78,94 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
         previous: What `prepare_output` returned.
 
     Raises:
-        OptionsError: A path the new site needs is a symbolic link or has the wrong type.
+        OptionsError: A path the new site needs is a symbolic link, has the wrong type, or is a
+            file that no earlier build wrote.
     """
     folder = output.resolve()
     new_files = sorted(
         path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()
     )
+    stale = tuple(name for name in previous if name not in new_files)
+    spelled_differently = _same_file_names(folder, stale, new_files)
     for name in new_files:
-        _check_destination(folder, name)
+        _check_destination(folder, name, name in previous or name in spelled_differently)
+    temporaries = _temporary_names(new_files)
+    for name in temporaries:
+        if name not in previous and os.path.lexists(_path(folder, name)):
+            raise OptionsError(
+                f"{_path(folder, name)} already exists and was not written by actions-atlas; "
+                "move it away or pick another output folder"
+            )
     folder.mkdir(parents=True, exist_ok=True)
-    _write_manifest(folder, sorted({*previous, *new_files}))
-    _remove(folder, previous)
+    _write_manifest(folder, sorted({*previous, *new_files, *temporaries}))
+    # On a disk that ignores case, the old spelling of a renamed page is the new page itself:
+    # removing it first lets the new spelling be the one that is written.
+    leftovers = tuple(name for name in previous if PurePosixPath(name).name == TEMP_NAME)
+    _remove(folder, (*leftovers, *spelled_differently.values()))
     for name in new_files:
         target = folder.joinpath(*PurePosixPath(name).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(staged / name, target)
+        _replace_file(staged / name, target)
+    written = {_identity(folder.joinpath(*PurePosixPath(name).parts)) for name in new_files}
+    _remove(folder, tuple(name for name in stale if _identity(_path(folder, name)) not in written))
     _write_manifest(folder, new_files)
+
+
+def _temporary_names(new_files: list[str]) -> list[str]:
+    """The temporary file of every folder the new site writes to, and of the output itself."""
+    folders = {PurePosixPath(name).parent for name in new_files} | {PurePosixPath(".")}
+    return sorted((folder / TEMP_NAME).as_posix() for folder in folders)
+
+
+def _path(folder: Path, name: str) -> Path:
+    return folder.joinpath(*PurePosixPath(name).parts)
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    """Device and inode of a file (a link itself, not its target), or None when it is missing."""
+    try:
+        status = path.lstat()
+    except OSError:
+        return None
+    return (status.st_dev, status.st_ino)
+
+
+def _same_file_names(folder: Path, stale: tuple[str, ...], new_files: list[str]) -> dict[str, str]:
+    """New paths that already exist as the same file as a stale listed one, by the stale name.
+
+    This is what a rename that only changes letter case looks like on a disk that ignores case.
+    """
+    stale_by_file = {}
+    for name in stale:
+        identity = _identity(_path(folder, name))
+        if identity is not None and not _path(folder, name).is_symlink():
+            stale_by_file[identity] = name
+    found = {}
+    for name in new_files:
+        target = _path(folder, name)
+        identity = _identity(target)
+        if identity in stale_by_file and not target.is_symlink():
+            found[name] = stale_by_file[identity]
+    return found
+
+
+def _replace_file(source: Path, target: Path) -> None:
+    """Write `source` to `target` through a new file, so a hard link to the old one is untouched."""
+    _publish(target, lambda temporary: shutil.copyfile(source, temporary))
+
+
+def _publish(target: Path, write: Callable[[Path], object]) -> None:
+    """Fill a temporary file next to `target` and move it over; a failure leaves `target` as it was.
+
+    The temporary name is listed in the manifest before the first write, so one left by a build
+    that was killed is removed by the next build, and a file the user put there is never touched.
+    """
+    temporary = target.with_name(TEMP_NAME)
+    try:
+        write(temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _contains(folder: Path, path: Path) -> bool:
@@ -120,12 +200,21 @@ def _stays_inside(name: object) -> bool:
 
 
 def _write_manifest(folder: Path, names: list[str]) -> None:
+    manifest = folder / MANIFEST_NAME
+    if manifest.is_symlink():
+        raise OptionsError(f"{manifest} is a symbolic link; remove it")
     text = json.dumps({"tool": _TOOL, "files": names}, indent=1) + "\n"
-    (folder / MANIFEST_NAME).write_text(text, encoding="utf-8", newline="\n")
+    _publish(manifest, lambda temporary: temporary.write_text(text, encoding="utf-8", newline="\n"))
 
 
-def _check_destination(folder: Path, name: str) -> None:
-    """Refuse a file whose path crosses a symbolic link or a file where a folder is needed."""
+def _check_destination(folder: Path, name: str, listed: bool) -> None:
+    """Refuse a file whose path crosses a link, or that would replace a file nobody listed.
+
+    Args:
+        folder: The output folder.
+        name: Path of the file to write, relative to `folder`.
+        listed: Whether the previous build's manifest lists `name`.
+    """
     parts = PurePosixPath(name).parts
     current = folder
     for index, part in enumerate(parts):
@@ -138,6 +227,11 @@ def _check_destination(folder: Path, name: str) -> None:
         if current.exists() and current.is_dir() != (not last):
             kind = "a folder" if current.is_dir() else "a file"
             raise OptionsError(f"{current} is {kind}, which the site needs to be the other way")
+        if last and current.exists() and not listed:
+            raise OptionsError(
+                f"{current} already exists and was not written by actions-atlas; move it away "
+                "or pick another output folder"
+            )
 
 
 def _remove(folder: Path, names: tuple[str, ...]) -> None:

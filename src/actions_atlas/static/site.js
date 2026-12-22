@@ -99,7 +99,9 @@
     if (!source) return;
     const clone = source.cloneNode(true);
     clone.querySelectorAll('[hidden]').forEach((node) => node.remove());
-    const ok = await copyText(clone.textContent);
+    const text = clone.textContent;
+    // A snippet that ends in a block scalar loses its last line break when the text has none.
+    const ok = await copyText(text.endsWith('\n') ? text : `${text}\n`);
     const label = button.querySelector('.label');
     button.dataset.state = ok ? 'copied' : 'failed';
     if (label) label.textContent = ok ? 'Copied' : 'Copy failed';

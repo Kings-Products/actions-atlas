@@ -58,5 +58,60 @@ class WorkflowPageTests(SiteCase):
         self.assertEqual(len(page.find(cls="jobc")), 2)
 
 
+REUSABLE = """
+name: Reusable
+on:
+  workflow_call:
+    inputs:
+      target: {description: Where to deploy, type: string, required: true}
+    secrets:
+      token: {description: Deploy token, required: true}
+    outputs:
+      url: {description: Address of the site, value: "${{ jobs.a.outputs.url }}"}
+permissions: {contents: read, id-token: write}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    outputs: {url: x}
+    steps: [{run: x}]
+"""
+
+
+class WorkflowSectionTests(SiteCase):
+    def page(self):
+        site = self.build({".github/workflows/r.yml": REUSABLE})
+        return read_page(site, "workflows/r.html")
+
+    def test_a_reusable_workflow_has_a_section_for_each_kind_of_parameter(self):
+        titles = self.page().section_titles()
+
+        for title in ("Inputs", "Secrets", "Outputs", "Permissions"):
+            self.assertIn(title, titles)
+
+    def test_the_parameter_sections_list_the_names_and_descriptions(self):
+        text = self.page().text()
+
+        for expected in (
+            "target",
+            "Where to deploy",
+            "token",
+            "Deploy token",
+            "url",
+            "Address of the site",
+        ):
+            self.assertIn(expected, text)
+
+    def test_the_permissions_section_lists_every_scope_with_its_level(self):
+        text = self.page().text()
+
+        self.assertIn("contents", text)
+        self.assertIn("id-token", text)
+
+    def test_a_workflow_without_permissions_has_no_permissions_section(self):
+        site = self.build({".github/workflows/plain.yml": PLAIN})
+
+        self.assertNotIn("Permissions", read_page(site, "workflows/plain.html").section_titles())
+
+
 if __name__ == "__main__":
     unittest.main()

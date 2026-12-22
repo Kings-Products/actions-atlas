@@ -50,6 +50,22 @@ jobs:
       - {uses: actions/download-artifact@v4, with: {name: three}}
 """
 
+
+def _crossing_workflow() -> str:
+    """Two columns of three jobs whose hand-overs cross in the gap between them."""
+    producers = "".join(
+        f'  {name}:\n    runs-on: ubuntu-latest\n    outputs: {{v: "${{{{ steps.s.outputs.v }}}}"}}\n'
+        "    steps:\n      - {id: s, run: echo}\n"
+        for name in ("p1", "p2", "p3")
+    )
+    consumers = "".join(
+        f"  {name}:\n    needs: [{', '.join(needs)}]\n    runs-on: ubuntu-latest\n    steps:\n"
+        + "".join(f"      - run: echo ${{{{ needs.{n}.outputs.v }}}}\n" for n in needs)
+        for name, needs in (("c1", ("p1",)), ("c2", ("p2",)), ("c3", ("p1", "p3")))
+    )
+    return "name: crossing\non: push\njobs:\n" + producers + consumers
+
+
 GUESS_WORKFLOW = """
 name: guess
 on: push
@@ -76,6 +92,7 @@ type('tag git'); out.anyOrder = visible();
 type('git-tag'); out.dash = visible();
 type('git_tag'); out.underscore = visible();
 type('git/tag'); out.slash = visible();
+type('git zzzzz'); out.oneWordMissing = visible();
 type('nothing-like-this'); out.none = visible();
 out.emptyShown = !document.querySelector('.empty').hidden;
 type('tag creates'); out.marked = [...document.querySelectorAll('.cat-row[data-name="git/tag"] mark')].map((m) => m.textContent);
@@ -85,6 +102,7 @@ type(''); out.cleared = visible();
 THEME = r"""
 const button = document.querySelector('[data-theme-toggle]');
 const before = document.documentElement.getAttribute('data-theme');
+out.pressedBefore = button.getAttribute('aria-pressed');
 button.click();
 out.before = before;
 out.after = document.documentElement.getAttribute('data-theme');
@@ -100,6 +118,9 @@ const heads = [...graph.querySelectorAll('button.jobc-head')];
 const card = graph.querySelector('.jobc[data-job="b"]');
 await wait(300);
 out.edges = graph.querySelectorAll('.graph-edges path').length;
+const passing = [...graph.querySelectorAll('.graph-edges path.passes')];
+out.passes = passing.length;
+out.passesDashed = passing.every((p) => getComputedStyle(p).strokeDasharray !== 'none');
 card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 out.hoverHighlight = graph.querySelectorAll('.graph-edges path.hl').length;
 const head = card.querySelector('button.jobc-head');
@@ -176,6 +197,78 @@ nav.dispatchEvent(new Event('scroll'));
 out.keys = Object.keys(sessionStorage);
 """
 
+COPY = r"""
+const writes = [];
+Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { writes.push(text); } }, configurable: true });
+const buttons = [...document.querySelectorAll('[data-copy]')];
+out.buttons = buttons.length;
+out.names = buttons.map((b) => b.getAttribute('aria-label'));
+buttons[0].click();
+await wait(100);
+out.writes = writes;
+out.label = buttons[0].querySelector('.label').textContent;
+"""
+
+NARROW = r"""
+const frame = document.createElement('iframe');
+frame.style.cssText = 'width:__WIDTH__px;height:800px;border:0';
+document.body.appendChild(frame);
+await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
+await wait(400);
+out.width = frame.clientWidth;
+out.scroll = frame.contentDocument.documentElement.scrollWidth;
+"""
+
+OVERLAP = r"""
+await wait(800);
+const marks = [...document.querySelectorAll('button.hmark')];
+out.markers = marks.length;
+out.overlaps = 0;
+marks.forEach((mark, index) => {
+  const box = mark.getBoundingClientRect();
+  marks.slice(index + 1).forEach((other) => {
+    const o = other.getBoundingClientRect();
+    if (box.left < o.right && o.left < box.right && box.top < o.bottom && o.top < box.bottom) out.overlaps += 1;
+  });
+});
+"""
+
+POPOVER_TEXT = r"""
+await wait(800);
+const mark = document.querySelector('button.hmark');
+mark.click();
+await wait(100);
+const pop = document.querySelector('.gpop');
+out.open = !pop.hidden;
+out.images = pop.querySelectorAll('img').length;
+out.pwned = window.pwned === 1;
+out.text = pop.textContent;
+"""
+
+LAYOUT = r"""
+const frame = document.createElement('iframe');
+frame.style.cssText = 'width:__WIDTH__px;height:800px;border:0';
+document.body.appendChild(frame);
+await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
+await wait(400);
+const doc = frame.contentDocument;
+out.descriptions = [...doc.querySelectorAll('.cat-desc')].map((d) => d.getBoundingClientRect().width);
+out.cut = [];
+doc.querySelectorAll('.cat-marks .tag').forEach((tag) => {
+  const style = frame.contentWindow.getComputedStyle(tag);
+  const room = tag.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  tag.textContent.trim().split(/\s+/).forEach((word) => {
+    const probe = doc.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font}`;
+    probe.textContent = word;
+    doc.body.appendChild(probe);
+    if (probe.getBoundingClientRect().width > room + 1) out.cut.push(word);
+    probe.remove();
+  });
+});
+out.tags = doc.querySelectorAll('.cat-marks .tag').length;
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
@@ -195,6 +288,48 @@ class BrowserSmokeTests(unittest.TestCase):
             ".github/workflows/busy.yml": BUSY_WORKFLOW,
             ".github/workflows/guess.yml": GUESS_WORKFLOW,
         }
+        files["actions/blk/action.yml"] = (
+            "name: blk\ninputs:\n  script:\n    required: true\n    default: |\n"
+            "      first\n      second\nruns: {using: composite, steps: []}\n"
+        )
+        files[".github/workflows/hostile.yml"] = (
+            "on: push\njobs:\n"
+            '  "x<img/src=1/onerror=window.pwned=1>":\n    runs-on: ubuntu-latest\n    steps:\n'
+            "      - {uses: actions/upload-artifact@v4, with: {name: one, path: o}}\n"
+            "  y:\n    needs: ['x<img/src=1/onerror=window.pwned=1>']\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - {uses: actions/download-artifact@v4, with: {name: one}}\n"
+        )
+        files[".github/workflows/crossing.yml"] = _crossing_workflow()
+        url = "https://example.test/" + "a" * 200
+        files["actions/narrow/action.yml"] = (
+            f"name: narrow\ndescription: See {url}\n"
+            f"inputs:\n  token:\n    description: Create one at {url}\n"
+            f"  an-input-with-a-really-long-name-{'x' * 40}: {{description: d}}\n"
+            "runs: {using: composite, steps: []}\n"
+        )
+        files[".github/workflows/narrow.yml"] = (
+            f"name: narrow\non:\n  workflow_call:\n    inputs:\n      u: {{description: 'see {url}'}}\n"
+            f"  workflow_dispatch:\n  pull_request_target:\njobs:\n  a: {{runs-on: ubuntu-latest, steps: []}}\n"
+        )
+        name = "${{ steps.s.outputs." + "z" * 150 + " }}"
+        files[".github/workflows/flowlong.yml"] = (
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+            f'      - {{uses: actions/download-artifact@v4, with: {{name: "{name}", run-id: "${{{{ steps.s.outputs.prev }}}}", github-token: "${{{{ github.token }}}}"}}}}\n'
+        )
+        events = [
+            "pull_request_target",
+            "workflow_dispatch",
+            "repository_dispatch",
+            "pull_request_review_comment",
+            "issue_comment",
+            "workflow_run",
+            "deployment_status",
+            "check_suite",
+        ]
+        files[".github/workflows/triggers.yml"] = (
+            "name: triggers\non: [" + ", ".join(events) + "]\n"
+            "jobs:\n  a: {runs-on: ubuntu-latest, steps: []}\n"
+        )
         for number in range(80):
             files[f"actions/many/a{number:02d}/action.yml"] = (
                 f"name: a{number}\nruns: {{using: composite, steps: []}}\n"
@@ -241,6 +376,70 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertEqual(result["marked"], ["tag", "Creates", "tag"])
 
+    def test_no_page_is_wider_than_the_window_on_a_phone_or_a_tablet(self):
+        pages = (
+            "index.html",
+            "actions/narrow.html",
+            "workflows/narrow.html",
+            "workflows/triggers.html",
+            "workflows/flowlong.html",
+        )
+        for width in (320, 390, 800, 900):
+            for page in pages:
+                with self.subTest(page=page, width=width):
+                    result = self.run_script(page, NARROW.replace("__WIDTH__", str(width)))
+
+                    self.assertEqual(result["width"], width)
+                    self.assertLessEqual(result["scroll"], width)
+
+    def test_a_job_name_in_the_handoff_dialog_is_text_and_never_markup(self):
+        result = self.run_script("workflows/hostile.html", POPOVER_TEXT)
+
+        self.assertTrue(result["open"])
+        self.assertEqual(result["images"], 0)
+        self.assertFalse(result["pwned"])
+        self.assertIn("x<img/src=1/onerror=window.pwned=1>", result["text"])
+
+    def test_catalog_rows_keep_a_usable_description_and_whole_event_names_at_tablet_widths(self):
+        for width in (700, 800, 900, 1000, 1200):
+            with self.subTest(width=width):
+                result = self.run_script("index.html", LAYOUT.replace("__WIDTH__", str(width)))
+
+                self.assertGreater(result["tags"], 0)
+                self.assertGreaterEqual(min(result["descriptions"]), 150)
+                self.assertEqual(result["cut"], [])
+
+    def test_one_missing_word_is_enough_to_hide_a_row(self):
+        result = self.run_script("index.html", CATALOG)
+
+        self.assertEqual(result["oneWordMissing"], [])
+
+    def test_the_copy_button_puts_the_snippet_with_a_final_newline_on_the_clipboard(self):
+        result = self.run_script("actions/blk.html", COPY)
+
+        self.assertGreaterEqual(result["buttons"], 1)
+        self.assertEqual(len(result["writes"]), 1)
+        self.assertIn("- uses: acme/tools/actions/blk@main", result["writes"][0])
+        self.assertTrue(result["writes"][0].endswith("second\n"), result["writes"][0])
+        self.assertFalse(result["writes"][0].endswith("\n\n"), result["writes"][0])
+        self.assertEqual(result["label"], "Copied")
+
+    def test_a_copy_button_has_a_name_that_says_what_it_copies(self):
+        result = self.run_script("actions/blk.html", COPY)
+
+        self.assertTrue(all(n and n.startswith("Copy ") for n in result["names"]))
+
+    def test_the_theme_button_starts_with_the_state_of_the_theme(self):
+        result = self.run_script("actions/build.html", THEME)
+
+        self.assertEqual(result["pressedBefore"], str(result["before"] == "dark").lower())
+
+    def test_a_handoff_past_a_job_in_between_is_drawn_dotted(self):
+        result = self.run_script("workflows/busy.html", GRAPH)
+
+        self.assertGreaterEqual(result["passes"], 1)
+        self.assertTrue(result["passesDashed"])
+
     def test_the_theme_button_flips_the_theme_and_only_its_pressed_state(self):
         result = self.run_script("actions/build.html", THEME)
 
@@ -269,6 +468,12 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertGreaterEqual(result["markers"], 4)
         self.assertEqual(result["unreachable"], [])
+        self.assertEqual(result["overlaps"], 0)
+
+    def test_markers_of_hand_overs_that_cross_do_not_overlap(self):
+        result = self.run_script("workflows/crossing.html", OVERLAP)
+
+        self.assertGreaterEqual(result["markers"], 4)
         self.assertEqual(result["overlaps"], 0)
 
     def test_a_handoff_marker_opens_a_named_dialog_that_escape_closes(self):

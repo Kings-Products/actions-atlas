@@ -43,7 +43,7 @@
 {% if card.is_call %}
 <article class="jobc jobc-call os-{{ card.os_class }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}" data-passes="{{ passes }}">
   {% set tag = 'a' if card.calls else 'div' %}
-  <{{ tag }} class="jobc-head"{% if card.calls %} href="{{ card.calls.href }}" aria-label="Job {{ card.id }}: opens the workflow {{ card.calls.text }}"{% endif %}>
+  <{{ tag }} class="jobc-head"{% if card.calls %} href="{{ card.calls.href }}" aria-label="Job {{ card.id }}: opens the {{ card.runner.noun }} {{ card.calls.text }}"{% endif %}>
     {{ head }}
     {% if card.marks %}<span class="jobc-meta">{{ marks(card) }}</span>{% endif %}
   </{{ tag }}>

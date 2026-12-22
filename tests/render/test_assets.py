@@ -44,6 +44,14 @@ class ContrastTests(unittest.TestCase):
         for theme in self.themes:
             self.assertGreaterEqual(self.worst(theme, "--border-control"), 3.0, theme)
 
+    def test_every_control_draws_its_border_with_the_control_token(self):
+        css = files("actions_atlas").joinpath("static", "site.css").read_text(encoding="utf-8")
+
+        for selector in (".btn", ".input", ".seg", ".search-box", ".js-if", ".mtoc"):
+            rule = re.search(rf"^\s*{re.escape(selector)} \{{[^}}]*\}}", css, re.MULTILINE)
+            self.assertIsNotNone(rule, selector)
+            self.assertIn("var(--border-control)", rule.group(), selector)
+
     def test_the_contrast_formula_matches_the_known_extremes(self):
         self.assertAlmostEqual(contrast("#000000", "#FFFFFF"), 21.0)
         self.assertAlmostEqual(contrast("#FFFFFF", "#FFFFFF"), 1.0)

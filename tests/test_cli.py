@@ -122,6 +122,28 @@ class BuildTests(unittest.TestCase):
         self.assertIn("repository folder", err)
         self.assertEqual(self.tree(repo), before)
 
+    def test_build_into_a_folder_that_holds_the_coverage_file_is_refused(self):
+        self.out.mkdir()
+        coverage = self.out / "cov.json"
+        coverage.write_text("{}", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--coverage", str(coverage))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("cov.json", err)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["cov.json"])
+
+    def test_build_into_a_folder_that_holds_the_rules_file_is_refused(self):
+        self.out.mkdir()
+        rules = self.out / "rules.yml"
+        rules.write_text("handoffs: []\n", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--config", str(rules))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("rules.yml", err)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["rules.yml"])
+
     def test_build_into_a_dot_inside_the_repository_is_refused_and_deletes_nothing(self):
         repo = self.copy_of_the_fixture()
         before = self.tree(repo)

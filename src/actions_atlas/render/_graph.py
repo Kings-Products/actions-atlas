@@ -10,7 +10,7 @@ from typing import Any
 from markupsafe import Markup, escape
 
 from ..model import Handoff, HandoffKind, Handoffs, RunnerOs
-from ._context import SiteContext
+from ._context import SiteContext, UsesKind
 from ._links import PageLinks
 from ._names import dom_id
 from ._runners import job_runner, os_class
@@ -162,7 +162,7 @@ def via_html(ctx: SiteContext, links: PageLinks, via: str) -> Markup:
     return escape(via)
 
 
-def _marks(job: dict[str, Any]) -> tuple[JobMark, ...]:
+def _marks(ctx: SiteContext, job: dict[str, Any]) -> tuple[JobMark, ...]:
     marks = []
     condition = condition_of(job)
     if condition:
@@ -172,7 +172,8 @@ def _marks(job: dict[str, Any]) -> tuple[JobMark, ...]:
         axes = " \u00d7 ".join(k for k in mapping(matrix) if k not in ("include", "exclude"))
         marks.append(JobMark(f"matrix: {axes}" if axes else "matrix", f"matrix: {axes}", axes=True))
     if "uses" in job:
-        marks.append(JobMark("calls workflow"))
+        kind = ctx.resolve_uses(job["uses"]).kind
+        marks.append(JobMark("calls action" if kind is UsesKind.ACTION else "calls workflow"))
     return tuple(marks)
 
 
@@ -296,7 +297,7 @@ def _job_card(ctx: SiteContext, links: PageLinks, layout: _Layout, job_id: str) 
         ),
         os_class=os_class(job, system),
         runner=runner,
-        marks=_marks(job),
+        marks=_marks(ctx, job),
         steps=steps,
         calls=calls,
         open=layout.open_cards,

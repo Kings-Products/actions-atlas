@@ -30,9 +30,7 @@ def _action_row(ctx: SiteContext, links: PageLinks, key: str) -> CatalogRow:
     replacement = ctx.replacement_of(key) if deprecated else None
     marks = []
     if replacement:
-        marks.append(
-            CatalogMark(f"Deprecated → {replacement}", deprecated_target=replacement, mono=False)
-        )
+        marks.append(CatalogMark("", deprecated_target=replacement, mono=False))
     elif deprecated:
         marks.append(CatalogMark("Deprecated", mono=False))
     return CatalogRow(

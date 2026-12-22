@@ -409,6 +409,7 @@ class Runner:
     title: str
     icon: str | None
     href: str | None = None
+    noun: str = ""
 
 
 @dataclass(frozen=True)

@@ -75,6 +75,35 @@ class CatalogTests(SiteCase):
 
         self.assertEqual(rows, {"actions/a.html": "token dry-run", "workflows/w.html": "channel"})
 
+    @staticmethod
+    def struck(page):
+        return [
+            e.attrs["data-name"]
+            for e in page.find("a", cls="cat-row")
+            if "is-dep" in e.attrs["class"]
+        ]
+
+    def deprecated_page(self, description: str):
+        site = self.build(
+            {
+                "actions/old/action.yml": f"name: o\ndescription: {description}\nruns: {{using: composite, steps: []}}\n",
+                "actions/new/action.yml": ACTION,
+            }
+        )
+        return read_page(site, "index.html")
+
+    def test_a_deprecated_action_with_a_replacement_shows_the_arrow_and_its_name(self):
+        page = self.deprecated_page("'Deprecated, use `new`.'")
+
+        self.assertEqual([t.text for t in page.find("span", cls="tag")], ["Deprecated → new"])
+        self.assertEqual(self.struck(page), ["old"])
+
+    def test_a_deprecated_action_without_a_replacement_shows_a_plain_mark(self):
+        page = self.deprecated_page("'Deprecated. Gone for good.'")
+
+        self.assertEqual([t.text for t in page.find("span", cls="tag")], ["Deprecated"])
+        self.assertEqual(self.struck(page), ["old"])
+
 
 if __name__ == "__main__":
     unittest.main()

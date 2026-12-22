@@ -87,6 +87,7 @@ def run_page(
             "--no-first-run",
             "--disable-extensions",
             "--disable-background-networking",
+            "--allow-file-access-from-files",
             f"--user-data-dir={profile}",
             f"--window-size={width},{height}",
             "--virtual-time-budget=8000",
