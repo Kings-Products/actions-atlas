@@ -67,14 +67,21 @@ when the repository name is unknown.
 
 A build never deletes anything it did not write.
 
-- The site is rendered in a temporary folder first and copied to the output only when every page
-  rendered, so a failed build leaves the earlier site as it was.
+- The site is rendered in a temporary folder first. A page that fails to render, or a path the
+  output refuses (see below), stops the build before anything in the output changes. After that the
+  new files are copied over, the files of the earlier build that the new one no longer has are
+  removed last, and the manifest is rewritten. A failure in the middle of the copy (a full disk, say)
+  leaves old and new files side by side, and the manifest already lists both so that the next build
+  cleans up.
+- A file that is already in the output, is not listed in the manifest and sits where a new page
+  would go is never overwritten: the build stops with exit code 2 and names it.
 - The output may be a missing or empty folder, or one that holds an earlier build. A folder with other
   files and no `.actions-atlas.json` is refused (exit code 2): pick an empty folder.
 - `.actions-atlas.json` lists every file the build wrote. A rebuild removes exactly those files, then
   the folders it leaves empty; other files in the folder (a `CNAME`, for example) stay. A listed path
-  that leaves the folder makes the build stop, and a symbolic link is never followed: a link where the
-  site needs a file or folder is reported, not written through.
+  that leaves the folder, or a manifest that is a symbolic link, makes the build stop. A symbolic
+  link is never followed: a link where the site needs a file or folder is reported, not written
+  through.
 - The output may not be the repository folder or one of its parents, nor a folder that holds a file
   the build reads (an action, a workflow, the rules file, the coverage file): exit code 2, nothing
   touched. A folder inside the repository that holds none of them, such as `docs/site`, is fine.
