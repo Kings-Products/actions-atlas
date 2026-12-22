@@ -121,7 +121,9 @@ Notes:
   any text, on both the upload and the `download-artifact` `name` or `pattern`. An upload with an
   expression is an `exit` only when no download in the workflow can take it. A name that is only
   expressions is the exception: it matches a download `name` only when that is the same expression,
-  and otherwise only a `pattern` or a download with no name.
+  and otherwise only a `pattern` or a download with no name. A download `name` that is exactly
+  `${{ needs.<job>.outputs.<x> }}` is first read as the text that job output holds, so a job that
+  publishes the name of its artifact as an output is matched by writing the same expression.
 - `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only because an
   expression in a name stands for any text, and on a `run-artifact` exit whose name holds an
   expression: both rest on a guess about a name known only at run time.

@@ -1185,6 +1185,44 @@ class UncertainTests(RepoCase):
 
                 self.assertEqual(w.handoffs.exits, [])
 
+    def test_a_download_named_by_a_needs_output_takes_the_upload_the_output_names(self):
+        w = self.workflow(
+            wf(
+                job(
+                    "a",
+                    "      - id: up\n        uses: actions/upload-artifact@v4\n"
+                    "        with:\n          name: ${{ steps.up.outputs.label }}\n",
+                    head="    outputs:\n      label: ${{ steps.up.outputs.label }}\n",
+                ),
+                job(
+                    "b",
+                    DOWNLOAD.format(name="${{ needs.A.outputs.LABEL }}"),
+                    head="    needs: a\n",
+                ),
+            )
+        )
+
+        self.assertEqual(
+            (w.handoffs.edges, w.handoffs.exits),
+            ([Edge("a", "b", ("${{ steps.up.outputs.label }}",), ("label",), True)], []),
+        )
+
+    def test_a_download_named_by_a_needs_output_of_another_text_takes_nothing(self):
+        w = self.workflow(
+            wf(
+                job(
+                    "a",
+                    UPLOAD.format(name="${{ matrix.x }}"),
+                    head="    outputs:\n      label: other\n",
+                ),
+                job(
+                    "b", DOWNLOAD.format(name="${{ needs.a.outputs.label }}"), head="    needs: a\n"
+                ),
+            )
+        )
+
+        self.assertEqual([row.name for row in w.handoffs.exits], ["${{ matrix.x }}"])
+
     def test_a_download_name_that_is_only_an_expression_does_not_take_every_upload(self):
         w = self.workflow(
             wf(

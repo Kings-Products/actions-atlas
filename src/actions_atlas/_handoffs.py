@@ -555,8 +555,28 @@ class _Flow:
         if download.outputs is not None:
             return any(self._traced.get(ref) == (producer, name) for ref in download.outputs)
         if download.name is not None:
-            return names_match(name, download.name)
+            return names_match(name, self._through_output(download.name))
         return download.pattern is None or pattern_matches(name, download.pattern)
+
+    def _through_output(self, name: str) -> str:
+        """Replace a name that is `${{ needs.<job>.outputs.<x> }}` by what that job output holds.
+
+        A job that publishes the name of its artifact as an output usually writes the same
+        expression in both places, which is the only way to tell two such names apart.
+        """
+        found = _NEEDS_OUTPUT.fullmatch(name.strip())
+        if not found:
+            return name
+        wanted = (
+            (found.group(1) or found.group(2)).lower(),
+            (found.group(3) or found.group(4)).lower(),
+        )
+        for job_id, job in self._workflow.jobs.items():
+            outputs = job.get("outputs")
+            for output, text in (outputs if isinstance(outputs, dict) else {}).items():
+                if (job_id.lower(), str(output).lower()) == wanted and isinstance(text, str):
+                    return text.strip() or name
+        return name
 
 
 def _is_guess(name: str, download: _Download) -> bool:
