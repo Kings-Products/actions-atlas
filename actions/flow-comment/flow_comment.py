@@ -30,7 +30,7 @@ TOO_LARGE = (
     "of the run."
 )
 FALLBACK_LOGIN = "github-actions[bot]"
-"""Author of comments written with the workflow's own token, assumed when GraphQL does not say who it is."""
+"""Author of comments written with the workflow's own token, for when GraphQL does not say."""
 DEFAULT_API = "https://api.github.com"
 DEFAULT_GRAPHQL = "https://api.github.com/graphql"
 MAX_BODY = 65_536
@@ -159,7 +159,7 @@ class GitHubApi:
         """Return the login comments of this token are written under.
 
         GraphQL's `viewer` answers for every kind of token that has a user or an app; REST's `/user`
-        refuses app tokens. Only the workflow's own token has a fallback, because its author is known:
+        refuses app tokens. Only the workflow's own token has a fallback, as its author is known:
         for any other token a missing answer would hide whose comments to edit.
         """
         payload, _ = self._request("POST", self.graphql_url, {"query": "{viewer{login}}"})
