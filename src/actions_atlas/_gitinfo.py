@@ -30,6 +30,12 @@ def commit_sha(repo: Path) -> str | None:
     return _git_at_root(repo, "rev-parse", "HEAD") or None
 
 
+def default_branch(repo: Path) -> str | None:
+    """Return the default branch name from the `origin` remote, or None when it is not recorded."""
+    head = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    return head.removeprefix("origin/") if head else None
+
+
 def latest_version(repo: Path) -> str | None:
     """Return the highest `X.Y.Z` or `vX.Y.Z` tag reachable from HEAD, as written in the tag."""
     tags = _git_at_root(repo, "tag", "--merged", "HEAD")
