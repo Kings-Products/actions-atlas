@@ -20,6 +20,7 @@ prints the JSON model, `build` renders the site.
 | `_flow.py` | Decides which downloads take which uploads (`needs` order, tracing of names) and builds a workflow's edges, exits and entries |
 | `_names.py` | Reads a job's `strategy.matrix`, `env` and output names into the literal names a name stands for |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
+| `_requirements.py` | What the caller must provide besides inputs: environment variables and token permissions, from the description |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git; `git_bytes`, the one hardened git call |
 | `_gitsnapshot.py` | `snapshot`: writes the regular `.yml`/`.yaml` blobs of a git ref into a folder (no checkout, no symlinks, unsafe paths skipped) |
@@ -33,7 +34,7 @@ prints the JSON model, `build` renders the site.
 | `render/_options.py` | `SiteOptions`, `Style`, ref resolution and the coverage file |
 | `render/_context.py` | `SiteContext`: what every page builder shares (model, links, prose, `uses` resolver) |
 | `render/_action.py`, `_workflow.py`, `_catalog.py`, `_sidebar.py` | One builder per page type, returning the typed views |
-| `render/_params.py`, `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
+| `render/_params.py` (inputs, outputs, secrets and requirements rows), `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
 | `render/_views.py` | The dataclasses handed to the templates |
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
 | `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |

@@ -12,6 +12,8 @@ from actions_atlas import (
     Handoffs,
     Model,
     RefKind,
+    Requirement,
+    RequirementKind,
     Role,
     RunnerOs,
     Skipped,
@@ -27,6 +29,7 @@ class EnumTests(unittest.TestCase):
             ActionType: ["composite", "docker", "node", "unknown"],
             HandoffKind: ["run-artifact", "release-asset", "pages"],
             Role: ["exit", "entry"],
+            RequirementKind: ["env", "permission"],
             SkippedKind: ["action", "workflow"],
             RefKind: ["action", "workflow"],
         }
@@ -80,6 +83,13 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(second.handoffs.exits, [])
 
 
+class RequirementTests(unittest.TestCase):
+    def test_the_dump_has_the_kind_as_text_and_a_null_sentence_when_only_the_steps_show_it(self):
+        item = Requirement(RequirementKind.ENV, "GH_TOKEN", None)
+
+        self.assertEqual(item.to_dict(), {"kind": "env", "name": "GH_TOKEN", "text": None})
+
+
 class ModelTests(unittest.TestCase):
     def test_the_dump_keeps_the_documented_key_order(self):
         model = Model("o/r", "1.0.0", "abc")
@@ -94,7 +104,17 @@ class ModelTests(unittest.TestCase):
 
         self.assertEqual(
             list(action.to_dict()),
-            ["name", "description", "inputs", "outputs", "runs", "type", "using", "source"],
+            [
+                "name",
+                "description",
+                "inputs",
+                "outputs",
+                "runs",
+                "type",
+                "using",
+                "source",
+                "requirements",
+            ],
         )
 
     def test_a_workflow_dump_keeps_the_documented_key_order(self):
