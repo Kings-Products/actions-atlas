@@ -19,8 +19,9 @@ from ._text import Prose
 _EXTERNAL_REPOSITORY = re.compile(r"^([^/@\s]+)/([^/@\s]+)")
 _DEPRECATED = "Deprecated"
 _EXPLICIT_REPLACEMENT = re.compile(
-    r"(?<!\bnot )(?<!n't )(?<!\bnever )(?<!\bno longer )"
-    r"\b(?:use|replaced by|superseded by|in favou?r of)\s+(?:`([^`]+)`|([\w./-]+))",
+    r"(?<!\bnot )(?<!n't )(?<!n\u2019t )(?<!\bnever )(?<!\bno longer )"
+    r"\b(?:use|replaced by|superseded by|in favou?r of|migrate to|switch to)\s+(?:the\s+)?"
+    r"(?:`([^`]+)`|([\w./-]+))",
     re.IGNORECASE,
 )
 
@@ -126,10 +127,10 @@ class SiteContext:
     def replacement_of(self, key: str) -> str | None:
         """The action a deprecated action's description names as its replacement.
 
-        Only an explicit mention counts: "use X", "replaced by X", "superseded by X" or "in
-        favour of X", with X a bare word or a `code span` and the key of another action of the
-        repository. A key that merely appears in the text, a code span with no such phrase before
-        it, and a negated mention ("do not use X") do not.
+        Only an explicit mention counts: "use X", "replaced by X", "superseded by X", "in favour
+        of X", "migrate to X" or "switch to X", with X a bare word or a `code span` that is the key
+        of another action of the repository. A key that merely appears in the text, a code span
+        with no such phrase before it, and a negated mention ("do not use X") do not.
         """
         description = self.model.actions[key].description or ""
         for found in _EXPLICIT_REPLACEMENT.finditer(description):

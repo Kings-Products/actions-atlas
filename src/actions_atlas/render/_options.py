@@ -59,9 +59,8 @@ def resolve_ref(model: Model, options: SiteOptions) -> str:
         options: Build options; `ref` wins when set.
 
     Returns:
-        the moving major tag (`N` or `vN`, the release tag's own prefix first) when it exists, the
-        version tag itself otherwise,
-        then the default branch when there is no version.
+        The moving major tag (`N` or `vN`, the release tag's own prefix first) when it exists, the
+        version tag itself otherwise, and the default branch when there is no version.
     """
     if options.ref:
         return options.ref
