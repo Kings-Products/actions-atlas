@@ -1,0 +1,10 @@
+handoffs:
+  - action: git/publish
+    input: asset-path
+    role: exit
+    kind: release-asset
+    name: release assets
+  - uses: acme/fetch-release
+    role: entry
+    kind: release-asset
+    name: previous release

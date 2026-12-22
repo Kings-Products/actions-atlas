@@ -1,0 +1,54 @@
+# Builds, tests and releases the project.
+#
+# The release job only runs on tags.
+
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - id: v
+        run: echo version=1 >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin
+          path: dist/
+      - uses: ./actions/pack
+      - uses: ./actions/greet
+  test:
+    needs: build
+    runs-on: [self-hosted, Windows, x64]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin
+      - run: echo ${{ needs.build.outputs.version }} ${{ needs['build'].outputs.sha }}
+  release:
+    needs: [test, build]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: acme/fetch-release@v1
+      - uses: Fixture/Repo/actions/git/publish@v1
+        with:
+          asset-path: dist/app.zip
+      - run: gh release upload "$TAG" dist/*
+  docs:
+    runs-on:
+      group: big-runners
+      labels: macos-14
+    steps:
+      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/deploy-pages@v4
+  unlabelled:
+    runs-on:
+      group: big-runners
+    steps:
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

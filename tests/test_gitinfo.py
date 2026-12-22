@@ -1,0 +1,125 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from actions_atlas import _gitinfo as gitinfo
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+class ParseRemoteTests(unittest.TestCase):
+    def test_https_ssh_and_scp_remotes_give_owner_and_name(self):
+        for url in (
+            "https://github.com/own/repo.git",
+            "https://github.com/own/repo",
+            "https://user:token@github.com/own/repo.git/",
+            "git@github.com:own/repo.git",
+            "ssh://git@github.com/own/repo",
+        ):
+            with self.subTest(url):
+                self.assertEqual(gitinfo.parse_remote(url), "own/repo")
+
+    def test_an_unrecognised_url_gives_none(self):
+        self.assertIsNone(gitinfo.parse_remote("repo"))
+
+
+class GitFactsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+
+    def commit(self, name: str = "f") -> None:
+        (self.repo / name).write_text(name, encoding="utf-8")
+        git(self.repo, "add", name)
+        git(self.repo, "commit", "-q", "-m", name)
+
+    def test_a_folder_that_is_not_a_repository_has_no_facts(self):
+        facts = (
+            gitinfo.repository_name(self.repo),
+            gitinfo.commit_sha(self.repo),
+            gitinfo.latest_version(self.repo),
+        )
+
+        self.assertEqual(facts, (None, None, None))
+
+    def test_a_folder_inside_a_repository_has_no_facts(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "tag", "1.0.0")
+        git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
+        inner = self.repo / "inner"
+        inner.mkdir()
+
+        facts = (
+            gitinfo.repository_name(inner),
+            gitinfo.commit_sha(inner),
+            gitinfo.latest_version(inner),
+        )
+
+        self.assertEqual(facts, (None, None, None))
+
+    def test_a_repository_reached_through_a_symlink_still_has_its_facts(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        link = self.repo.parent / f"{self.repo.name}-link"
+        link.symlink_to(self.repo)
+        self.addCleanup(link.unlink)
+
+        self.assertEqual(len(gitinfo.commit_sha(link) or ""), 40)
+
+    def test_a_repository_without_commits_has_no_ref(self):
+        git(self.repo, "init", "-q")
+
+        self.assertIsNone(gitinfo.commit_sha(self.repo))
+
+    def test_a_repository_without_tags_has_no_version(self):
+        git(self.repo, "init", "-q")
+
+        self.assertIsNone(gitinfo.latest_version(self.repo))
+
+    def test_the_version_is_the_highest_tag_reachable_from_head(self):
+        git(self.repo, "init", "-q")
+        self.commit("a")
+        for tag in ("0.5.0", "v1.2.0", "1.10.0", "v1.9.9", "v2", "v3.0.0-dev.1", "release"):
+            git(self.repo, "tag", tag)
+        self.commit("b")
+        git(self.repo, "tag", "v9.0.0")
+        git(self.repo, "checkout", "-q", "HEAD~1")
+
+        self.assertEqual(gitinfo.latest_version(self.repo), "1.10.0")
+
+    def test_the_ref_is_the_full_commit_sha(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+
+        self.assertEqual(len(gitinfo.commit_sha(self.repo) or ""), 40)
+
+    def test_tags_that_are_not_versions_are_ignored(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "tag", "nightly")
+
+        self.assertIsNone(gitinfo.latest_version(self.repo))
+
+    def test_the_repository_name_comes_from_the_origin_remote(self):
+        git(self.repo, "init", "-q")
+        git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
+
+        self.assertEqual(gitinfo.repository_name(self.repo), "own/repo")
+
+    def test_a_missing_git_executable_is_tolerated(self):
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+            self.assertIsNone(gitinfo.commit_sha(self.repo))
+
+
+if __name__ == "__main__":
+    unittest.main()
