@@ -88,8 +88,10 @@ goes to `skipped`. The keys do not depend on the order files are found in.
 
 Notes:
 
-- `leading_comment` is the `#` block before the first key, or the one right after `name:`; license
-  headers and editor directives are dropped. It is null when there is none.
+- `leading_comment` is the `#` block before the first key, or the one right after `name:`. A paragraph
+  that opens like a licence notice (`Copyright (c) ...`, `SPDX-License-Identifier:`, `Licensed under ...`)
+  or a generated-file notice (`This file is auto-generated`, `DO NOT EDIT`), and editor directives, are
+  dropped; a description that merely mentions those words stays. It is null when there is none.
 - A reference is local when `uses` is `./path`, or `owner/repo/path@ref` with `owner/repo` equal to the
   repository name.
 - `edges` link a job to a job it waits for when the consumer reads `needs.<job>.outputs.<name>` of a

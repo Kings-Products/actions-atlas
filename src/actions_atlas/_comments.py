@@ -3,11 +3,26 @@
 import re
 
 _DECORATION = re.compile(r"^[^\w]*$")
+# A licence or generated-file notice opens its paragraph; a description that only mentions the
+# words ("checks the copyright header") must survive. `DO NOT EDIT` is matched in capitals only,
+# the way generators write it.
 _BOILERPLATE = re.compile(
-    r"copyright|licensed (to|under)|spdx-license|apache\.org/licenses|without warranties"
-    r"|generated (file|automatically)|do not edit|^authors?:",
+    r"^(?:"
+    r"copyright\s+(?:\(c\)|©|\d|(?-i:[A-Z]))"
+    r"|spdx-[\w-]+:"
+    r"|(?:this \w+ )?(?:is )?licensed (?:to|under)\b"
+    r"|(?:this \w+ )?is free software"
+    r"|permission is hereby granted"
+    r"|unless required by applicable law"
+    r"|you may (?:not use this file|obtain a copy)"
+    r"|authors?:"
+    r"|(?:warning:\s*)?this \w+ (?:is|was) (?:auto-?|automatically )?generated"
+    r"|(?:auto-?generated|generated automatically|generated (?:by|from)|code generated)\b"
+    r"|@generated\b"
+    r")",
     re.I,
 )
+_GENERATED_MARKER = re.compile(r"\bDO NOT EDIT\b")
 _DIRECTIVE = re.compile(r"^(yaml-language-server|yamllint|zizmor|shellcheck|vim|-\*-)", re.I)
 
 
@@ -53,8 +68,15 @@ def _comment_block(lines: list[str], start: int) -> tuple[str | None, int | None
     return _join(paragraphs), None
 
 
+def _is_boilerplate(paragraph: str) -> bool:
+    """Tell whether a paragraph is a licence or generated-file notice."""
+    return (
+        _BOILERPLATE.match(paragraph) is not None or _GENERATED_MARKER.search(paragraph) is not None
+    )
+
+
 def _join(paragraphs: list[list[str]]) -> str | None:
     """Join the lines of each paragraph, drop boilerplate paragraphs and separate with a blank."""
     texts = (" ".join(lines) for lines in paragraphs if lines)
-    text = "\n\n".join(paragraph for paragraph in texts if not _BOILERPLATE.search(paragraph))
+    text = "\n\n".join(paragraph for paragraph in texts if not _is_boilerplate(paragraph))
     return text or None
