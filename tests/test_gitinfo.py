@@ -76,6 +76,19 @@ class GitFactsTests(unittest.TestCase):
 
         self.assertEqual(len(gitinfo.commit_sha(link) or ""), 40)
 
+    def test_the_default_branch_comes_from_the_origin_head(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+
+        self.assertEqual(gitinfo.default_branch(self.repo), "trunk")
+
+    def test_a_repository_without_a_remote_has_no_default_branch(self):
+        git(self.repo, "init", "-q")
+
+        self.assertIsNone(gitinfo.default_branch(self.repo))
+
     def test_a_repository_without_commits_has_no_ref(self):
         git(self.repo, "init", "-q")
 
