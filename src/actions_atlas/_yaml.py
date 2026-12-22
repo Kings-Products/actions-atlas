@@ -136,9 +136,14 @@ def load_mapping(path: Path) -> tuple[dict[Any, Any], str]:
         ParseError: The file is unreadable, is not valid YAML or does not hold a mapping.
     """
     try:
-        text = path.read_bytes().decode("utf-8-sig", errors="replace")
+        return parse_mapping(path.read_bytes())
     except OSError as error:
         raise ParseError(f"unreadable: {error}") from error
+
+
+def parse_mapping(content: bytes) -> tuple[dict[Any, Any], str]:
+    """Parse the bytes of a YAML file whose root must be a mapping; see `load_mapping`."""
+    text = content.decode("utf-8-sig", errors="replace")
     data = load_yaml(text)
     if not isinstance(data, dict):
         raise ParseError("not a YAML mapping")

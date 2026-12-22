@@ -4,15 +4,19 @@ Only what changes the shape of a run counts: formatting and comments never reach
 never show up here. Which job fields count, and how each change is worded, is one table.
 """
 
-import json
+import hashlib
+import re
 from bisect import bisect_left
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
-from .model import Model, Workflow, YamlMapping
+from ._flowfiles import Side
+from ._references import WORKFLOWS_DIR
+from .model import Workflow, YamlMapping
 
 
 class ChangeState(StrEnum):
@@ -22,6 +26,8 @@ class ChangeState(StrEnum):
     CHANGED = "changed"
     REMOVED = "removed"
     UNCHANGED = "unchanged"
+    UNREADABLE = "unreadable"
+    """A workflow file that could not be read on one of the sides, so nothing can be compared."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +71,66 @@ class WorkflowDiff:
     """Head jobs in file order, then the removed ones."""
     trigger_changed: bool = False
     renamed_from: str | None = None
-    """The old file of a workflow whose jobs and triggers did not change but whose file did."""
+    """The old file of a workflow whose file name changed."""
+    settings_changed: tuple[str, ...] = ()
+    """Plain words for the workflow-level keys that changed (`permissions`, `env`, ...)."""
+    note: str = ""
+    """For an unreadable workflow: why, per side."""
+
+
+MAX_REF_WIDTH = 60
+_LONG_TEXT = 64
+MAX_LCS_CELLS = 250_000
+"""Largest table the identical-step pairing may fill; beyond it the pairing is greedy."""
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _digest(value: Any) -> bytes:
+    """A fingerprint of a value that tells `true` from `1` and `1` from `"1"`, in constant space.
+
+    The value is walked, never rendered, and a long string is hashed once however many times an
+    alias repeats it: the walk is bounded by the number of values, which the YAML reader already
+    caps (`MAX_NODES`), and its memory by the nesting depth.
+    """
+    hasher = hashlib.sha256()
+    texts: dict[str, bytes] = {}
+
+    def feed(item: Any) -> None:
+        if isinstance(item, bool | int | float):
+            hasher.update(f"{type(item).__name__}:{item!r};".encode())
+        elif item is None:
+            hasher.update(b"n;")
+        elif isinstance(item, str):
+            if len(item) > _LONG_TEXT:
+                if item not in texts:
+                    texts[item] = _text_digest(item)
+                hasher.update(b"L" + texts[item])
+            else:
+                hasher.update(f"s{len(item)}:".encode() + item.encode("utf-8", "surrogatepass"))
+        elif isinstance(item, dict):
+            hasher.update(b"{")
+            for key in sorted(item, key=str):
+                feed(str(key))
+                feed(item[key])
+            hasher.update(b"}")
+        elif isinstance(item, list):
+            hasher.update(b"[")
+            for element in item:
+                feed(element)
+            hasher.update(b"]")
+        else:
+            hasher.update(f"o{item}".encode())
+
+    feed(value)
+    return hasher.digest()
+
+
+def _text_digest(text: str) -> bytes:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest()
+
+
+def _fixed(label: str) -> Callable[[Any, Any], str]:
+    return lambda _old, _new: label
 
 
 def _steps_label(old: Any, new: Any) -> str:
@@ -78,26 +143,6 @@ def _steps_label(old: Any, new: Any) -> str:
 
 def _count(steps: Any) -> int:
     return len(steps) if isinstance(steps, list) else 0
-
-
-def _fixed(label: str) -> Callable[[Any, Any], str]:
-    return lambda _old, _new: label
-
-
-# Job key, then the wording of its change. A new field is a new row.
-_JOB_FIELDS: tuple[tuple[str, Callable[[Any, Any], str]], ...] = (
-    ("name", _fixed("renamed")),
-    ("needs", _fixed("needs")),
-    ("if", _fixed("condition")),
-    ("runs-on", _fixed("runner")),
-    ("uses", _fixed("called workflow")),
-    ("with", _fixed("with")),
-    ("secrets", _fixed("secrets")),
-    ("permissions", _fixed("permissions")),
-    ("strategy", _fixed("matrix")),
-    ("environment", _fixed("environment")),
-    ("steps", _steps_label),
-)
 
 
 def _needs_set(value: Any) -> Any:
@@ -116,80 +161,150 @@ def _events(on: Any) -> Any:
 
 
 _NORMAL: dict[str, Callable[[Any], Any]] = {"needs": _needs_set}
+Table = tuple[tuple[str, Callable[[Any, Any], str]], ...]
 
 
-def _field(job: YamlMapping, key: str) -> Any:
-    return _NORMAL.get(key, lambda value: value)(job.get(key))
+def _changes(old: YamlMapping, new: YamlMapping, table: Table) -> tuple[str, ...]:
+    """Word what differs between two mappings.
+
+    One label per row of `table` that differs, then "settings" when a key outside it does.
+    """
+
+    def differs(key: str) -> bool:
+        normal = _NORMAL.get(key, lambda value: value)
+        return _digest(normal(old.get(key))) != _digest(normal(new.get(key)))
+
+    labels = [label(old.get(key), new.get(key)) for key, label in table if differs(key)]
+    others = (old.keys() | new.keys()) - {key for key, _ in table}
+    return (*labels, "settings") if any(differs(key) for key in sorted(others)) else tuple(labels)
 
 
-def _signature(workflow: Workflow) -> str:
-    return json.dumps([_events(workflow.on), workflow.jobs], sort_keys=True, default=str)
+# Job key, then the wording of its change. A new field is a new row; any other key reads "settings".
+_JOB_FIELDS: Table = (
+    ("name", _fixed("renamed")),
+    ("needs", _fixed("needs")),
+    ("if", _fixed("condition")),
+    ("runs-on", _fixed("runner")),
+    ("uses", _fixed("called workflow")),
+    ("with", _fixed("inputs")),
+    ("secrets", _fixed("secrets")),
+    ("permissions", _fixed("permissions")),
+    ("strategy", _fixed("matrix")),
+    ("environment", _fixed("environment")),
+    ("steps", _steps_label),
+)
+_WORKFLOW_FIELDS: Table = (
+    ("permissions", _fixed("permissions")),
+    ("env", _fixed("env")),
+    ("concurrency", _fixed("concurrency")),
+    ("defaults", _fixed("defaults")),
+)
 
 
-def diff_models(base: Model, head: Model) -> list[WorkflowDiff]:
+def diff_sides(base: Side, head: Side) -> list[WorkflowDiff]:
     """Return the workflows that differ between `base` and `head`, ordered by key.
 
     A workflow only in the head is added, one only in the base is removed, and one in both is
-    listed only when at least one of its jobs was added, removed or changed.
+    listed when a job, the triggers, a workflow-level key or the file name changed. A file that
+    cannot be read on either side is listed as unreadable and never compared. A file that was
+    renamed with the same content is one entry, not a removal and an addition.
     """
-    only_old = sorted(base.workflows.keys() - head.workflows.keys())
-    by_content: dict[str, list[str]] = {}
-    for key in only_old:
-        by_content.setdefault(_signature(base.workflows[key]), []).append(key)
-    renames = {}
-    for key in sorted(head.workflows.keys() - base.workflows.keys()):
-        candidates = by_content.get(_signature(head.workflows[key]))
-        if candidates:
-            renames[key] = candidates.pop(0)
-    diffs = []
-    for key in sorted(base.workflows.keys() | head.workflows.keys()):
-        old, new = base.workflows.get(key), head.workflows.get(key)
+    bad = base.unreadable.keys() | head.unreadable.keys()
+    old = {key: wf for key, wf in base.workflows.items() if key not in bad}
+    new = {key: wf for key, wf in head.workflows.items() if key not in bad}
+    renames = _renames(old, new)
+    diffs = [_unreadable(name, base, head) for name in sorted(bad)]
+    for key in sorted(old.keys() | new.keys()):
         if key in renames.values():
             continue
-        if key in renames and new is not None:
-            diff = _renamed(key, base.workflows[renames[key]], new)
-        else:
-            diff = _diff_workflow(key, old, new)
+        was = old.get(renames[key]) if key in renames else old.get(key)
+        diff = _diff_workflow(key, was, new.get(key))
         if diff is not None:
             diffs.append(diff)
-    return diffs
+    return sorted(diffs, key=lambda diff: diff.key)
 
 
-def _renamed(key: str, old: Workflow, new: Workflow) -> WorkflowDiff:
-    jobs = tuple(_diff_jobs(old.jobs, new.jobs))
-    return WorkflowDiff(
-        key, ChangeState.CHANGED, new.name or key, new.source, new.on, jobs, False, old.source
-    )
+def _renames(old: dict[str, Workflow], new: dict[str, Workflow]) -> dict[str, str]:
+    """Pair each added workflow with a removed one: of identical content, else of the same stem.
+
+    Pairs go in key order. The second kind is a file whose extension changed together with its
+    content (`w.yml` to `w.yaml`), compared as one workflow.
+    """
+    gone = sorted(old.keys() - new.keys())
+    by_content: dict[bytes, list[str]] = {}
+    for key in gone:
+        by_content.setdefault(_signature(old[key]), []).append(key)
+    renames = {}
+    for key in sorted(new.keys() - old.keys()):
+        if candidates := by_content.get(_signature(new[key])):
+            renames[key] = candidates.pop(0)
+    left = {Path(key).stem: key for key in gone if key not in renames.values()}
+    for key in sorted(new.keys() - old.keys() - renames.keys()):
+        if Path(key).stem in left:
+            renames[key] = left.pop(Path(key).stem)
+    return renames
+
+
+def _signature(workflow: Workflow) -> bytes:
+    return _digest([workflow.name, _events(workflow.on), workflow.jobs, workflow.settings])
+
+
+def _unreadable(name: str, base: Side, head: Side) -> WorkflowDiff:
+    notes = [
+        f"{side}: {side_data.unreadable[name]}"
+        for side, side_data in (("base", base), ("head", head))
+        if name in side_data.unreadable
+    ]
+    source = f"{WORKFLOWS_DIR}/{name}"
+    return WorkflowDiff(name, ChangeState.UNREADABLE, name, source, None, (), note="; ".join(notes))
 
 
 def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> WorkflowDiff | None:
-    if old is None and new is None:
-        return None
     shown = new if new is not None else old
-    assert shown is not None
-    trigger_changed = False
+    if shown is None:
+        return None
     if old is None:
-        state, jobs = ChangeState.ADDED, _all_jobs(shown, ChangeState.ADDED, "new")
-    elif new is None:
-        state, jobs = ChangeState.REMOVED, _all_jobs(shown, ChangeState.REMOVED, "removed")
-    else:
-        jobs = _diff_jobs(old.jobs, new.jobs)
-        trigger_changed = _events(old.on) != _events(new.on)
-        if not trigger_changed and all(job.state is ChangeState.UNCHANGED for job in jobs):
-            return None
-        state = ChangeState.CHANGED
+        return _whole(key, shown, ChangeState.ADDED, "new")
+    if new is None:
+        return _whole(key, shown, ChangeState.REMOVED, "removed")
+    jobs = _diff_jobs(old.jobs, new.jobs)
+    trigger_changed = _digest(_events(old.on)) != _digest(_events(new.on))
+    settings = _changes(old.settings, new.settings, _WORKFLOW_FIELDS)
+    if old.name != new.name:
+        settings = ("name", *settings)
+    renamed_from = old.source if old.source != new.source else None
+    if not (
+        trigger_changed
+        or settings
+        or renamed_from
+        or any(job.state is not ChangeState.UNCHANGED for job in jobs)
+    ):
+        return None
     return WorkflowDiff(
-        key, state, shown.name or key, shown.source, shown.on, tuple(jobs), trigger_changed
+        key,
+        ChangeState.CHANGED,
+        shown.name or Path(key).stem,
+        shown.source,
+        shown.on,
+        tuple(jobs),
+        trigger_changed,
+        renamed_from,
+        settings,
     )
 
 
-def _all_jobs(workflow: Workflow, state: ChangeState, label: str) -> list[JobDiff]:
-    return [JobDiff(job_id, state, (label,), job) for job_id, job in workflow.jobs.items()]
+def _whole(key: str, workflow: Workflow, state: ChangeState, label: str) -> WorkflowDiff:
+    jobs = tuple(JobDiff(job_id, state, (label,), job) for job_id, job in workflow.jobs.items())
+    return WorkflowDiff(
+        key, state, workflow.name or Path(key).stem, workflow.source, workflow.on, jobs
+    )
 
 
 def _diff_jobs(old: dict[str, YamlMapping], new: dict[str, YamlMapping]) -> list[JobDiff]:
     jobs = [
-        _diff_job(job_id, old.get(job_id), job) if job_id in old else _added(job_id, job)
+        _diff_job(job_id, old[job_id], job)
+        if job_id in old
+        else JobDiff(job_id, ChangeState.ADDED, ("new",), job)
         for job_id, job in new.items()
     ]
     jobs += [
@@ -200,24 +315,20 @@ def _diff_jobs(old: dict[str, YamlMapping], new: dict[str, YamlMapping]) -> list
     return jobs
 
 
-def _added(job_id: str, job: YamlMapping) -> JobDiff:
-    return JobDiff(job_id, ChangeState.ADDED, ("new",), job)
-
-
-def _diff_job(job_id: str, old: YamlMapping | None, new: YamlMapping) -> JobDiff:
-    assert old is not None
-    labels = tuple(
-        label(old.get(key), new.get(key))
-        for key, label in _JOB_FIELDS
-        if _field(old, key) != _field(new, key)
-    )
+def _diff_job(job_id: str, old: YamlMapping, new: YamlMapping) -> JobDiff:
+    labels = _changes(old, new, _JOB_FIELDS)
     state = ChangeState.CHANGED if labels else ChangeState.UNCHANGED
-    steps = (
-        diff_steps(old.get("steps"), new.get("steps"))
-        if old.get("steps") != new.get("steps")
-        else ()
-    )
+    changed = _digest(old.get("steps")) != _digest(new.get("steps"))
+    steps = diff_steps(old.get("steps"), new.get("steps")) if changed else ()
     return JobDiff(job_id, state, labels, new, steps)
+
+
+def _ref(uses: str) -> str:
+    """A version for a label: a 40-character commit SHA is cut to 7, any other ref stays whole."""
+    ref = uses.partition("@")[2]
+    if _SHA.fullmatch(ref):
+        return ref[:7]
+    return ref if len(ref) <= MAX_REF_WIDTH else ref[: MAX_REF_WIDTH - 1] + "\u2026"
 
 
 def _uses_label(old: Any, new: Any) -> str:
@@ -227,15 +338,16 @@ def _uses_label(old: Any, new: Any) -> str:
         and isinstance(new, str)
         and old.partition("@")[0] == new.partition("@")[0]
     ):
-        return f"version {old.partition('@')[2][:10]} -> {new.partition('@')[2][:10]}"
+        before, after = _ref(old), _ref(new)
+        return f"version {before} -> {after}" if before != after else "version"
     return "action"
 
 
-# Step key, then the wording of its change; keys outside the table read as "settings".
-_STEP_FIELDS: tuple[tuple[str, Callable[[Any, Any], str]], ...] = (
+# Step key, then the wording of its change; any other key reads "settings".
+_STEP_FIELDS: Table = (
     ("name", _fixed("name")),
     ("uses", _uses_label),
-    ("with", _fixed("with")),
+    ("with", _fixed("inputs")),
     ("if", _fixed("condition")),
     ("run", _fixed("script")),
     ("env", _fixed("env")),
@@ -259,22 +371,67 @@ def _action_key(step: YamlMapping) -> str | None:
     return uses.partition("@")[0] if isinstance(uses, str) else None
 
 
-# How steps of the two versions are paired, in this order; each pass takes what the earlier left.
+# After the identical steps are paired, steps are paired by these keys in turn.
 _STEP_MATCHERS: tuple[Callable[[YamlMapping], Any], ...] = (
-    lambda step: json.dumps(step, sort_keys=True, default=str),
     _scalar_key("id"),
     _scalar_key("name"),
     _action_key,
 )
 
 
+def _pair_identical(old: list[YamlMapping], new: list[YamlMapping]) -> dict[int, int]:
+    """Pair steps with the same content, keeping their order.
+
+    The common start and end first, then the longest common run of what is between them (greedy,
+    in order, past `MAX_LCS_CELLS`).
+    """
+    a, b = [_digest(step) for step in old], [_digest(step) for step in new]
+    start = 0
+    while start < min(len(a), len(b)) and a[start] == b[start]:
+        start += 1
+    end = 0
+    while end < min(len(a), len(b)) - start and a[-1 - end] == b[-1 - end]:
+        end += 1
+    pairs = {i: i for i in range(start)}
+    pairs |= {len(b) - 1 - k: len(a) - 1 - k for k in range(end)}
+    middle_a, middle_b = range(start, len(a) - end), range(start, len(b) - end)
+    pairs |= _common_run(a, b, middle_a, middle_b)
+    return pairs
+
+
+def _common_run(a: list[bytes], b: list[bytes], rows: range, columns: range) -> dict[int, int]:
+    if not rows or not columns:
+        return {}
+    if len(rows) * len(columns) > MAX_LCS_CELLS:
+        free: dict[bytes, deque[int]] = defaultdict(deque)
+        for i in rows:
+            free[a[i]].append(i)
+        return {j: free[b[j]].popleft() for j in columns if free[b[j]]}
+    size = [[0] * (len(columns) + 1) for _ in range(len(rows) + 1)]
+    for r in range(len(rows) - 1, -1, -1):
+        for c in range(len(columns) - 1, -1, -1):
+            same = a[rows[r]] == b[columns[c]]
+            size[r][c] = size[r + 1][c + 1] + 1 if same else max(size[r + 1][c], size[r][c + 1])
+    pairs, r, c = {}, 0, 0
+    while r < len(rows) and c < len(columns):
+        if a[rows[r]] == b[columns[c]]:
+            pairs[columns[c]] = rows[r]
+            r, c = r + 1, c + 1
+        elif size[r + 1][c] >= size[r][c + 1]:
+            r += 1
+        else:
+            c += 1
+    return pairs
+
+
 def match_steps(old: list[YamlMapping], new: list[YamlMapping]) -> dict[int, int]:
     """Pair each step of `new` with a step of `old`; returns new index -> old index.
 
-    Passes run in a fixed order: identical step, same `id`, same `name`, same action without its
-    version, then by position among what is left (only between steps of the same kind).
+    Identical steps pair first, in order. Then, in turn: same `id`, same `name`, same action
+    without its version, and last by position among what is left (only between steps of the same
+    kind).
     """
-    pairs: dict[int, int] = {}
+    pairs = _pair_identical(old, new)
     for key in _STEP_MATCHERS:
         free: dict[Any, deque[int]] = defaultdict(deque)
         taken = set(pairs.values())
@@ -315,15 +472,8 @@ def _in_order(sequence: list[int]) -> set[int]:
 
 
 def _step_labels(old: YamlMapping, new: YamlMapping, moved: bool) -> tuple[str, ...]:
-    labels = [
-        label(old.get(key), new.get(key))
-        for key, label in _STEP_FIELDS
-        if _field(old, key) != _field(new, key)
-    ]
-    known = {key for key, _ in _STEP_FIELDS}
-    if any(old.get(k) != new.get(k) for k in (old.keys() | new.keys()) - known):
-        labels.append("settings")
-    return (*labels, "moved") if moved else tuple(labels)
+    labels = _changes(old, new, _STEP_FIELDS)
+    return (*labels, "moved") if moved else labels
 
 
 def diff_steps(old: Any, new: Any) -> tuple[StepDiff, ...]:

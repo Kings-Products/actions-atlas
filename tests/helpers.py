@@ -48,19 +48,24 @@ def action(using: str = "composite", steps: str = "", extra: str = "") -> str:
 class FlowCase(unittest.TestCase):
     """Reads two versions of a repository's workflows and compares them."""
 
-    def compare(self, base: dict[str, str], head: dict[str, str]):
-        from actions_atlas._flowdiff import diff_models
+    def side(self, files: dict[str, str | bytes]):
+        from actions_atlas._flowfiles import WorkflowFile, read_side
 
-        models = []
-        for files in (base, head):
-            tmp = tempfile.TemporaryDirectory()
-            self.addCleanup(tmp.cleanup)
-            for name, text in files.items():
-                path = Path(tmp.name, ".github", "workflows", name)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
-            models.append(read_repository(Path(tmp.name)))
-        return diff_models(models[0], models[1])
+        return read_side(
+            [
+                WorkflowFile(
+                    name,
+                    text.encode("utf-8") if isinstance(text, str) else text,
+                )
+                for name, text in files.items()
+                for text in [textwrap.dedent(text).lstrip("\n") if isinstance(text, str) else text]
+            ]
+        )
+
+    def compare(self, base: dict[str, str], head: dict[str, str]):
+        from actions_atlas._flowdiff import diff_sides
+
+        return diff_sides(self.side(base), self.side(head))
 
     def compare_one(self, base: str, head: str):
         diffs = self.compare({"w.yml": base}, {"w.yml": head})
