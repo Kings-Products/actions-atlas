@@ -3,7 +3,7 @@ import unittest
 from markupsafe import Markup
 
 from actions_atlas.render._links import PageIndex, PageLinks
-from actions_atlas.render._text import Prose, as_list, mapping, plural, show, text_of
+from actions_atlas.render._text import Prose, as_list, is_required, mapping, plural, show, text_of
 
 
 class ValueReaderTests(unittest.TestCase):
@@ -27,6 +27,25 @@ class ValueReaderTests(unittest.TestCase):
 
     def test_show_cuts_multiline_text_after_its_first_line(self):
         self.assertEqual(show("one\ntwo"), "one …")
+
+    def test_show_skips_the_blank_lines_before_the_first_line_of_text(self):
+        self.assertEqual(show("\n\nfoo\nbar"), "foo …")
+
+    def test_show_keeps_text_of_only_spaces_visible(self):
+        self.assertEqual(show("  "), '"  "')
+        self.assertEqual(show("\n"), '"\\n"')
+
+    def test_show_writes_a_list_or_mapping_as_flow_yaml(self):
+        self.assertEqual(show(["a", 1]), '["a", 1]')
+        self.assertEqual(show({"k": "v"}), '{"k": "v"}')
+
+    def test_only_true_in_any_case_makes_a_parameter_required(self):
+        self.assertTrue(is_required({"required": True}))
+        self.assertTrue(is_required({"required": "TRUE"}))
+        self.assertFalse(is_required({"required": "false"}))
+        self.assertFalse(is_required({"required": False}))
+        self.assertFalse(is_required({"required": 1}))
+        self.assertFalse(is_required({}))
 
     def test_plural_uses_the_irregular_form_when_given(self):
         self.assertEqual(plural(1, "dependency", "dependencies"), "1 dependency")

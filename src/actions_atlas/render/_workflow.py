@@ -7,13 +7,13 @@ from typing import Any
 from ..model import RefKind
 from ._context import SiteContext
 from ._graph import graph_body
-from ._jobs import jobs_body, permissions_text
+from ._jobs import jobs_body
 from ._links import PageLinks
 from ._params import inputs_body, outputs_body, secrets_body
 from ._refs import see_also_workflow, used_by
 from ._runners import runner_icons
-from ._text import mapping
-from ._usage import permission_union, workflow_usage
+from ._text import is_required, mapping
+from ._usage import permission_tags, permission_union, workflow_usage
 from ._views import DocPage, Header, Link, MetaItem, PermissionsBody, Section, UsageBody
 
 PAGE_ID = "w"
@@ -51,18 +51,13 @@ def _header(ctx: SiteContext, links: PageLinks, key: str) -> Header:
 def _permissions_section(workflow: Any) -> Section | None:
     if workflow.permissions is None:
         return None
-    declared = workflow.permissions
-    default = (
-        tuple(f"{scope}: {level}" for scope, level in declared.items())
-        if isinstance(declared, dict) and declared
-        else (permissions_text(declared),)
-    )
-    union = tuple(f"{scope}: {level}" for scope, level in permission_union(workflow).items())
     return Section(
         id=f"{PAGE_ID}-perms",
         title="Permissions",
         kind="permissions",
-        body=PermissionsBody(default, union),
+        body=PermissionsBody(
+            permission_tags(workflow.permissions), permission_tags(permission_union(workflow))
+        ),
         note="Each job's own permissions are under Jobs.",
     )
 
@@ -78,7 +73,7 @@ def _parameter_sections(ctx: SiteContext, links: PageLinks, key: str) -> list[Se
         note = None
         if len(inputs) > LONG_INPUT_LIST:
             note = "Grouped by shared name prefix; every group shows its count."
-        elif not any(mapping(spec).get("required") for spec in inputs.values()):
+        elif not any(is_required(mapping(spec)) for spec in inputs.values()):
             note = "All inputs are optional."
         sections.append(
             Section(

@@ -110,7 +110,7 @@ class SiteContext:
 
     def _reference(self, path: str) -> str:
         if not self.model.repository:
-            return f"./{path}" if path else "."
+            return f"./{path}"
         joined = f"{self.model.repository}/{path}" if path else self.model.repository
         return f"{joined}@{self.ref}"
 

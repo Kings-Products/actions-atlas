@@ -8,7 +8,7 @@ from typing import Any
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
-from ._text import mapping, show, text_of
+from ._text import is_required, mapping, show, text_of
 from ._views import (
     InputGroup,
     InputsFiltered,
@@ -37,7 +37,7 @@ def input_row(
     return ParamRow(
         id=dom_id(page_id, "input", name),
         name=name,
-        required=bool(spec.get("required")),
+        required=is_required(spec),
         type=text_of(spec.get("type")),
         default=show(spec["default"]) if "default" in spec else None,
         description=_description(ctx, spec, links, own_key),
@@ -127,7 +127,7 @@ def secrets_body(
             ParamRow(
                 id=dom_id(page_id, "secret", name),
                 name=name,
-                required=bool(spec.get("required")),
+                required=is_required(spec),
                 description=_description(ctx, spec, links, own_key),
             )
         )

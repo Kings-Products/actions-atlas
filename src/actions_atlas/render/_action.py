@@ -9,7 +9,7 @@ from ._names import ROOT_ACTION_KEY, split_key
 from ._params import inputs_body, outputs_body
 from ._refs import see_also_action, used_by
 from ._steps import steps_body
-from ._text import as_list, mapping, text_of
+from ._text import as_list, is_required, mapping, text_of
 from ._usage import action_usage
 from ._views import (
     Banner,
@@ -108,7 +108,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
     if inputs:
         note = (
             None
-            if any(mapping(s).get("required") for s in inputs.values())
+            if any(is_required(mapping(s)) for s in inputs.values())
             else "All inputs are optional."
         )
         sections.append(

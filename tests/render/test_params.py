@@ -52,6 +52,16 @@ class InputsBodyTests(ParamsCase):
 
         self.assertEqual(str(body.optional[0].description), "&lt;b&gt;x&lt;/b&gt;")
 
+    def test_an_input_marked_required_false_as_text_is_optional(self):
+        body = self.inputs({"a": {"required": "false"}, "b": {"required": True}})
+
+        self.assertEqual([r.name for r in body.required], ["b"])
+
+    def test_a_default_that_starts_with_a_newline_shows_its_first_line(self):
+        body = self.inputs({"only": {"default": "\nfoo\nbar"}})
+
+        self.assertEqual(body.row.default, "foo …")
+
     def test_an_input_whose_spec_is_not_a_mapping_still_gives_a_row(self):
         body = self.inputs({"a": None, "b": "text"})
 

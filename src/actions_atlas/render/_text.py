@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -40,17 +41,25 @@ def text_of(value: Any) -> str | None:
     return result or None
 
 
+def is_required(spec: Mapping[str, Any]) -> bool:
+    """Whether an input or secret is required: `true`, or the text `true` in any case."""
+    required = spec.get("required")
+    return required is True or (isinstance(required, str) and required.strip().lower() == "true")
+
+
 def show(value: Any) -> str:
-    """A YAML value as written in a workflow: empty stays visible, long text is cut at line one."""
+    """A YAML value for display: empty text stays visible, long text is cut after its first line."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
         return "null"
+    if isinstance(value, Mapping | list):
+        return json.dumps(value, ensure_ascii=False)
     result = str(value)
-    if result == "":
-        return '""'
-    first_line = result.splitlines()[0] if result.strip() else result
-    return first_line + (" …" if "\n" in result.strip() else "")
+    lines = [line for line in result.splitlines() if line.strip()]
+    if not lines:
+        return json.dumps(result)
+    return lines[0] + (" …" if len(lines) > 1 else "")
 
 
 class Prose:
