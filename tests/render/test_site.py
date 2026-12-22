@@ -64,6 +64,37 @@ class PageSetTests(SiteCase):
         self.assertTrue((site / "CNAME").exists())
 
 
+class PagePathTests(SiteCase):
+    def colliding_model(self):
+        model = self.read(FULL_FILES, repository="acme/tools")
+        model.actions["Build"] = model.actions["build"]
+        model.actions["a/b"] = model.actions["build"]
+        model.actions["a_b"] = model.actions["build"]
+        model.actions[".github/actions/a"] = model.actions["build"]
+        model.workflows["CI"] = model.workflows["ci"]
+        return model
+
+    def test_no_two_pages_share_a_file_even_on_a_case_insensitive_file_system(self):
+        model = self.colliding_model()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            written = build_site(model, Path(tmp))
+
+        self.assertEqual(len(written), len(model.actions) + len(model.workflows) + 1)
+        self.assertEqual(len({path.casefold() for path in written}), len(written))
+
+    def test_pages_without_a_collision_keep_their_url(self):
+        site = self.build_model(self.colliding_model())
+
+        for path in ("actions/a/b.html", "actions/a_b.html", "actions/.github/actions/a.html"):
+            self.assertTrue((site / path).is_file(), path)
+
+    def test_links_to_pages_with_colliding_keys_still_resolve(self):
+        site = self.build_model(self.colliding_model())
+
+        self.assertEqual(broken_links(site), [])
+
+
 class DeterminismTests(SiteCase):
     def test_two_builds_of_the_same_repository_are_byte_identical(self):
         model = self.read(FULL_FILES, repository="acme/tools")
