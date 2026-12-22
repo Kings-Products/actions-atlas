@@ -19,6 +19,9 @@ class HasExpressionTests(unittest.TestCase):
 
 
 class NamesMatchTests(unittest.TestCase):
+    def test_the_same_expression_matches_whatever_its_case_and_spacing(self):
+        self.assertTrue(names_match("${{ Matrix.NAME }}", "${{matrix.name}}"))
+
     def test_equal_literal_names_match(self):
         self.assertTrue(names_match("bin", "bin"))
 

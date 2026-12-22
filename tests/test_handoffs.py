@@ -1006,6 +1006,171 @@ class MatrixNameTests(RepoCase):
         self.assertEqual([edge.files for edge in handoffs.edges], [("docs",)])
 
 
+class FileOrderAndSpellingTests(RepoCase):
+    UP_ID = (
+        "      - id: u\n        uses: actions/upload-artifact@v4\n        with: {name: report}\n"
+    )
+    OUTPUT = "    outputs:\n      rid: ${{ steps.u.outputs.artifact-id }}\n"
+
+    def test_a_download_by_ids_of_a_called_workflow_does_not_read_the_callers_outputs(self):
+        model = self.read(
+            {
+                ".github/workflows/w.yml": wf(
+                    job("up", self.UP_ID, head=self.OUTPUT),
+                    "  call:\n    needs: up\n    uses: ./.github/workflows/c.yml\n",
+                ),
+                ".github/workflows/c.yml": (
+                    "on: workflow_call\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    + download(**{"artifact-ids": "${{ needs.up.outputs.rid }}"})
+                ),
+            }
+        )
+
+        handoffs = model.workflows["w"].handoffs
+
+        self.assertEqual(
+            ([edge for edge in handoffs.edges if edge.files], [row.name for row in handoffs.exits]),
+            ([], ["report"]),
+        )
+
+    def test_a_download_by_ids_inside_a_local_action_reads_the_outputs_of_the_workflow(self):
+        model = self.read(
+            {
+                "actions/get/action.yml": action(
+                    steps="- uses: actions/download-artifact@v4\n  with:\n"
+                    "    artifact-ids: ${{ needs.up.outputs.rid }}\n"
+                ),
+                ".github/workflows/w.yml": wf(
+                    job("up", self.UP_ID, head=self.OUTPUT),
+                    job("use", "      - uses: ./actions/get\n", head="    needs: up\n"),
+                ),
+            }
+        )
+
+        self.assertEqual(
+            [edge.files for edge in model.workflows["w"].handoffs.edges], [("report",)]
+        )
+
+    def test_an_empty_output_leaves_the_name_unfollowed_so_the_match_is_uncertain(self):
+        w = self.workflow(
+            wf(
+                job("meta", UPLOAD.format(name="dist"), head="    outputs:\n      name: ''\n"),
+                job(
+                    "deploy",
+                    DOWNLOAD.format(name="${{ needs.meta.outputs.name }}"),
+                    head="    needs: meta\n",
+                ),
+            )
+        )
+
+        self.assertEqual(
+            [(edge.files, edge.uncertain) for edge in w.handoffs.edges], [(("dist",), True)]
+        )
+
+    def test_one_edge_is_uncertain_when_any_of_its_files_is(self):
+        w = self.workflow(
+            wf(
+                job(
+                    "build",
+                    UPLOAD.format(name="bin-${{ matrix.os }}") + UPLOAD.format(name="bin-x"),
+                ),
+                job("deploy", download(pattern="'bin-*'"), head="    needs: build\n"),
+            )
+        )
+
+        self.assertEqual(
+            [(edge.files, edge.uncertain) for edge in w.handoffs.edges],
+            [(("bin-${{ matrix.os }}", "bin-x"), True)],
+        )
+
+    def test_a_pattern_with_an_expression_makes_the_match_uncertain(self):
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="bin-a-1")),
+                job(
+                    "deploy",
+                    download(pattern="'bin-${{ matrix.os }}-*'"),
+                    head="    needs: build\n",
+                ),
+            )
+        )
+
+        self.assertEqual([edge.uncertain for edge in w.handoffs.edges], [True])
+
+    def test_the_id_of_an_upload_step_and_the_step_it_is_read_from_ignore_case(self):
+        for written, read in (("Up", "up"), ("up", "UP")):
+            with self.subTest(written):
+                w = self.workflow(
+                    wf(
+                        job(
+                            "a",
+                            f"      - id: {written}\n        uses: actions/upload-artifact@v4\n"
+                            "        with: {name: report}\n",
+                            head=f"    outputs:\n      rid: ${{{{ steps.{read}.outputs.artifact-id }}}}\n",
+                        ),
+                        job(
+                            "b",
+                            download(**{"artifact-ids": "${{ needs.a.outputs.rid }}"}),
+                            head="    needs: a\n",
+                        ),
+                    )
+                )
+
+                self.assertEqual([edge.files for edge in w.handoffs.edges], [("report",)])
+
+    def test_ids_separated_by_commas_follow_each_output(self):
+        w = self.workflow(
+            wf(
+                job("a", self.UP_ID, head=self.OUTPUT),
+                job(
+                    "c",
+                    UPLOAD.format(name="second").replace(
+                        "name: second", "name: second\n        id: v"
+                    ),
+                    head="    outputs:\n      rid: ${{ steps.v.outputs.artifact-id }}\n",
+                ),
+                job(
+                    "b",
+                    download(
+                        **{
+                            "artifact-ids": "'${{ needs.a.outputs.rid }}, ${{ needs.c.outputs.rid }}'"
+                        }
+                    ),
+                    head="    needs: [a, c]\n",
+                ),
+            )
+        )
+
+        self.assertEqual(
+            sorted((edge.producer, edge.files) for edge in w.handoffs.edges),
+            [("a", ("report",)), ("c", ("second",))],
+        )
+
+    def test_a_name_with_spaces_around_it_is_the_name_without_them(self):
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="dist")),
+                job("deploy", download(name="'  dist '"), head="    needs: build\n"),
+            )
+        )
+
+        self.assertEqual([edge.files for edge in w.handoffs.edges], [("dist",)])
+
+    def test_an_entry_is_named_by_name_before_pattern(self):
+        w = self.workflow(
+            wf(
+                job(
+                    "use",
+                    download(
+                        name="dist", pattern="'bin-*'", **{"run-id": "123", "github-token": "t"}
+                    ),
+                )
+            )
+        )
+
+        self.assertEqual([row.name for row in w.handoffs.entries], ["dist"])
+
+
 class OtherRunTests(RepoCase):
     def read_job(self, download_step: str, repository: str | None = None):
         w = self.read(

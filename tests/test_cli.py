@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import json
@@ -12,6 +13,7 @@ from actions_atlas.cli import (
     USAGE_EXIT_CODE,
     WRITE_ERROR_EXIT_CODE,
     main,
+    repository_name,
 )
 
 FULL = Path(__file__).parent / "fixtures" / "full"
@@ -156,15 +158,37 @@ class InspectTests(unittest.TestCase):
         self.assertEqual((code, err.getvalue()), (WRITE_ERROR_EXIT_CODE, ""))
 
     def test_a_repository_that_is_not_owner_and_name_is_a_usage_error(self):
-        for value in ("name", "a/b/c", "a/", "/b", "a b/c", "", "../..", "a/..", "a/."):
+        for value in (
+            "name",
+            "a/b/c",
+            "a/",
+            "/b",
+            "a b/c",
+            "",
+            "../..",
+            "a/..",
+            "a/.",
+            "_a/b",
+        ):
             with self.subTest(value):
                 code, _, err = run("inspect", str(FULL), "--repository", value)
 
                 self.assertEqual(code, USAGE_EXIT_CODE)
                 self.assertIn("owner/name", err)
 
+    def test_an_owner_cannot_start_with_a_dash(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            repository_name("-a/b")
+
     def test_names_that_github_allows_are_accepted(self):
-        for value in ("Kings-Platform/KingsActions", "a_b/c.d", "a/.github", "a/b..c", "a1/x_y-z"):
+        for value in (
+            "Kings-Platform/KingsActions",
+            "a_b/c.d",
+            "a/.github",
+            "a/b..c",
+            "a1/x_y-z",
+            "9a/b",
+        ):
             with self.subTest(value):
                 code, _, _ = run("inspect", str(FULL), "--repository", value)
 
