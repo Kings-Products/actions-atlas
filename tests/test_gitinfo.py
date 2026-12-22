@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -115,6 +116,26 @@ class GitFactsTests(unittest.TestCase):
         git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
 
         self.assertEqual(gitinfo.repository_name(self.repo), "own/repo")
+
+    def test_every_call_switches_off_the_config_that_can_run_programs(self):
+        git(self.repo, "init", "-q")
+        calls = []
+        real = subprocess.run
+
+        def spy(command, **options):
+            calls.append(command)
+            return real(command, **options)
+
+        with mock.patch("subprocess.run", side_effect=spy):
+            gitinfo.repository_name(self.repo)
+            gitinfo.commit_sha(self.repo)
+            gitinfo.latest_version(self.repo)
+
+        self.assertEqual(len(calls), 3)
+        for command in calls:
+            self.assertEqual(command[:2], ["git", "--no-optional-locks"])
+            self.assertIn("core.fsmonitor=false", command)
+            self.assertIn(f"core.hooksPath={os.devnull}", command)
 
     def test_a_missing_git_executable_is_tolerated(self):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):

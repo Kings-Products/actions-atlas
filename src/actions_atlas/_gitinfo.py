@@ -4,6 +4,7 @@ Every function tolerates a plain folder. A folder inside a repository, but not i
 facts: they would describe the enclosing repository, not the folder.
 """
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -11,6 +12,15 @@ from pathlib import Path
 _VERSION_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _REMOTE = re.compile(r"[:/]([^/:]+)/([^/:]+?)(?:\.git)?/?$")
 _GIT_TIMEOUT_SECONDS = 30
+# The folder may come from someone else, and its `.git/config` can name programs git would run
+# (`core.fsmonitor`, hooks). Every call switches those off and takes no optional lock.
+_SAFE_OPTIONS = (
+    "--no-optional-locks",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={os.devnull}",
+)
 
 
 def parse_remote(url: str) -> str | None:
@@ -59,7 +69,7 @@ def _git(repo: Path, *args: str) -> str | None:
     """Run git in `repo` and return its trimmed output, or None when it fails or is missing."""
     try:
         done = subprocess.run(
-            ["git", "-C", str(repo), *args],
+            ["git", *_SAFE_OPTIONS, "-C", str(repo), *args],
             capture_output=True,
             text=True,
             check=False,

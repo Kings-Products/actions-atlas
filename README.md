@@ -56,6 +56,11 @@ not part of YAML 1.2 and GitHub's parser does not enable them), and a `null` key
 more than 500,000 values, send the file to `skipped`; `.nan` and `.inf` become the text `.nan`,
 `.inf`, `-.inf` since JSON has no such numbers.
 
+Trust model: the folder is read, never run. The files are parsed as data and nothing in them is
+executed. The only program started is `git`, to read the remote, the tags and the commit; each call
+switches off `core.fsmonitor` and the hooks path and takes no optional lock, so a `.git/config` that
+names a program does not run it. Git's own refusal to open a repository owned by another user stays on.
+
 ### What is read
 
 | Source | Key in the model |
