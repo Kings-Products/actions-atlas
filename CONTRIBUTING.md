@@ -116,7 +116,7 @@ The site is published by each release. To publish a text or site fix without one
 | Drafts | CI runs only on pull requests that are ready for review |
 | Checks | `Result` is the check that must pass |
 | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) scans every commit of the pull request. Revoke and replace a real secret: removing the commit is not enough. A fake value takes a `gitleaks:allow` comment on its line, or its fingerprint (shown in the annotation) in `.gitleaksignore` when an earlier commit already has the line |
-| Dependencies | [dependency-review-action](https://github.com/actions/dependency-review-action) reads only what the pull request adds or changes; only high and critical fail, in any scope (runtime, development or unknown), because a CI-only tool also runs with the repository's token. Catches an exact version (`==`), a range whose versions are all vulnerable, `package-lock.json`, `uv.lock` and an action used by tag (`@v40` or `@v40.0.0`); does not see a dependency with no version, an open range (`>=x`) or an action pinned by SHA. When red, move to the patched version shown in the job summary. No input covers a false alarm or an accepted risk: talk to the owner |
+| Dependencies | [dependency-review-action](https://github.com/actions/dependency-review-action) reads only what the pull request adds or changes; only high and critical vulnerabilities fail. What it catches, what it misses and what to do when it is red are in the [KingsActions README](https://github.com/Kings-Platform/KingsActions#a-red-dependency-review) |
 
 ## Releases
 
