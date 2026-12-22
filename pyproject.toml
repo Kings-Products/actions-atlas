@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "actions-atlas"
+dynamic = ["version"]
+description = "Generates a static reference documentation site from a GitHub Actions repository."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Guilherme Reis"}]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Environment :: Console",
+]
+dependencies = [
+    "PyYAML>=6.0",
+    "Jinja2>=3.1",
+]
+
+[project.urls]
+Repository = "https://github.com/Kings-Products/actions-atlas"
+
+[project.scripts]
+actions-atlas = "actions_atlas.cli:main"
+
+[tool.hatch.version]
+source = "vcs"
+
+# Pre-release tags (X.Y.Z-dev.N from a dev release) are not versions: without this, every build after
+# a dev release fails with "choosing custom numbers for the .devX distance is not supported".
+[tool.hatch.version.raw-options]
+git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "[0-9]*.[0-9]*.[0-9]*", "--exclude", "*-*"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/actions_atlas"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]

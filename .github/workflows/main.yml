@@ -1,0 +1,27 @@
+name: main
+
+# Delivery graph on every push to main: ci -> release, both inside python-module-release. The release
+# type comes from the squash commit subject (the PR title); with none, the run ends green without a
+# release. The wheel and sdist are built from the new tag and attached to the GitHub Release.
+# No PyPI deploy yet: that job would have to live here, see the KingsActions README.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-release.yml@v2
+    with:
+      python-versions: '["3.11", "3.13"]'
+      ruff: true
+      install: '.'
+      runner: unittest
+      build-check: true
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}

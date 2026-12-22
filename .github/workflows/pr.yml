@@ -1,0 +1,79 @@
+name: pr
+
+# One graph per PR: Verify (title, actionlint, zizmor) -> Tests -> Result. `Result` is the one check
+# to require. The title-recheck workflow re-runs `Verify` by its job and step names, so keep them.
+# Nothing starts on a draft: marking the PR ready for review starts the run, and so does doing it again.
+
+on:
+  pull_request:
+    branches: [main, "epic/**"]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: pr-${{ github.workflow }}-${{ github.ref }}
+  # A newer push of a PR replaces its run in progress.
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    # Every step runs once the checkout worked, so one run lists every problem; any failure fails the job.
+    steps:
+      - id: checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The step name is read by the title-recheck workflow to tell a title failure from the others.
+      - name: PR title
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/pr-title-check@v2
+        with:
+          title: ${{ github.event.pull_request.title }}
+          live-title: 'true'
+          pr-number: ${{ github.event.pull_request.number }}
+
+      - name: Workflow lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/actionlint@v2
+
+      - name: Workflow audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/zizmor@v2
+        with:
+          min-severity: low
+
+  tests:
+    name: Tests
+    needs: verify
+    permissions:
+      contents: read
+    uses: Kings-Platform/KingsActions/.github/workflows/python-module-ci.yml@v2
+    with:
+      python-versions: '["3.11", "3.13"]'
+      ruff: true
+      # No test extra: the tests use unittest from the standard library.
+      install: '.'
+      runner: unittest
+      build-check: true
+
+  result:
+    name: Result
+    needs: [verify, tests]
+    # always(): a failed or skipped job upstream must still produce this check, and it must be red.
+    if: ${{ always() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the jobs
+        uses: Kings-Platform/KingsActions/actions/jobs-result@v2
+        with:
+          needs: ${{ toJSON(needs) }}

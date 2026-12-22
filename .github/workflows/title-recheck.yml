@@ -1,0 +1,21 @@
+name: title-recheck
+
+# Re-runs the title check of pr.yml when a title edit flips its verdict, without a new commit.
+# Never a required check: `Result` of pr.yml is the gate.
+on:
+  pull_request:
+    branches: [main, "epic/**"]
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  recheck:
+    # A draft has no run of pr.yml to re-run.
+    if: ${{ github.event.pull_request.draft != true }}
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
+    with:
+      workflow: pr.yml
