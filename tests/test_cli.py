@@ -1,6 +1,8 @@
+import argparse
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -8,7 +10,12 @@ import unittest
 from pathlib import Path
 
 from actions_atlas import __version__
-from actions_atlas.cli import USAGE_EXIT_CODE, WRITE_ERROR_EXIT_CODE, main
+from actions_atlas.cli import (
+    USAGE_EXIT_CODE,
+    WRITE_ERROR_EXIT_CODE,
+    main,
+    repository_name,
+)
 
 FULL = Path(__file__).parent / "fixtures" / "full"
 
@@ -403,12 +410,53 @@ class InspectTests(unittest.TestCase):
         self.assertEqual((code, err.getvalue()), (WRITE_ERROR_EXIT_CODE, ""))
 
     def test_a_repository_that_is_not_owner_and_name_is_a_usage_error(self):
-        for value in ("name", "a/b/c", "a/", "/b", "a b/c", ""):
+        for value in (
+            "name",
+            "a/b/c",
+            "a/",
+            "/b",
+            "a b/c",
+            "",
+            "../..",
+            "a/..",
+            "a/.",
+            "_a/b",
+        ):
             with self.subTest(value):
                 code, _, err = run("inspect", str(FULL), "--repository", value)
 
                 self.assertEqual(code, USAGE_EXIT_CODE)
                 self.assertIn("owner/name", err)
+
+    def test_an_owner_cannot_start_with_a_dash(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            repository_name("-a/b")
+
+    def test_names_that_github_allows_are_accepted(self):
+        for value in (
+            "Kings-Platform/KingsActions",
+            "a_b/c.d",
+            "a/.github",
+            "a/b..c",
+            "a1/x_y-z",
+            "9a/b",
+        ):
+            with self.subTest(value):
+                code, _, _ = run("inspect", str(FULL), "--repository", value)
+
+                self.assertEqual(code, 0)
+
+    def test_a_closed_pipe_leaves_stdout_able_to_flush_without_an_error(self):
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        stdout = io.TextIOWrapper(os.fdopen(write_end, "wb"), encoding="utf-8")
+
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = main(["inspect", str(FULL)])
+        stdout.buffer.flush()
+        stdout.close()
+
+        self.assertEqual(code, WRITE_ERROR_EXIT_CODE)
 
     def test_a_missing_folder_is_a_usage_error(self):
         code, _, err = run("inspect", "/no/such/folder")

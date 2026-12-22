@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from actions_atlas._yaml import MAX_NODES, ParseError, jsonable, load_mapping, load_yaml
+from actions_atlas._yaml import MAX_DEPTH, MAX_NODES, ParseError, jsonable, load_mapping, load_yaml
 
 
 class LoadMappingTests(unittest.TestCase):
@@ -91,6 +91,14 @@ class Yaml12Tests(unittest.TestCase):
     def test_null_spellings_are_null(self):
         self.assertEqual(load_yaml("[~, null, Null, NULL]"), [None] * 4)
 
+    def test_a_lone_equals_sign_stays_text(self):
+        self.assertEqual(load_yaml("X: =\n"), {"X": "="})
+
+    def test_a_merge_key_is_an_ordinary_key(self):
+        value = load_yaml("base: &b {x: 1}\nuse:\n  <<: *b\n  y: 2\n")
+
+        self.assertEqual(value["use"], {"<<": {"x": 1}, "y": 2})
+
     def test_a_date_stays_text(self):
         self.assertEqual(load_yaml("2024-01-02"), "2024-01-02")
 
@@ -100,12 +108,33 @@ class Yaml12Tests(unittest.TestCase):
     def test_a_folded_boolean_looking_environment_value_stays_text(self):
         self.assertEqual(load_yaml("GO111MODULE: on\n"), {"GO111MODULE": "on"})
 
-    def test_a_mapping_merge_key_still_works(self):
-        self.assertEqual(load_yaml("a: &x {k: 1}\nb:\n  <<: *x\n"), {"a": {"k": 1}, "b": {"k": 1}})
-
     def test_broken_yaml_is_a_parse_error(self):
         with self.assertRaisesRegex(ParseError, "^invalid YAML: "):
             load_yaml("a: [x\n")
+
+    def test_a_document_nested_far_past_any_stack_is_refused_in_every_syntax(self):
+        depth = 100_000
+        for name, text in (
+            ("flow", "[" * depth),
+            ("closed flow", "[" * depth + "]" * depth),
+            ("block sequence", "- " * depth + "x"),
+            ("complex key", "? " * depth + "x"),
+            ("flow mapping", "{a: " * depth),
+        ):
+            with self.subTest(name), self.assertRaises(ParseError):
+                load_yaml(text)
+
+    def test_many_collections_side_by_side_are_not_deep(self):
+        text = "[" + ", ".join("[]" for _ in range(MAX_DEPTH * 3)) + "]"
+
+        self.assertEqual(len(load_yaml(text)), MAX_DEPTH * 3)
+
+    def test_the_depth_limit_is_inclusive(self):
+        self.assertEqual(
+            load_yaml("[" * MAX_DEPTH + "]" * MAX_DEPTH), eval("[" * MAX_DEPTH + "]" * MAX_DEPTH)
+        )
+        with self.assertRaisesRegex(ParseError, "nested too deeply"):
+            load_yaml("[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1))
 
     def test_a_document_nested_past_the_recursion_limit_is_a_parse_error(self):
         with self.assertRaises(ParseError):
@@ -158,9 +187,10 @@ class JsonableTests(unittest.TestCase):
         self.assertEqual(jsonable(value), {"d": "2024-01-02", "t": "2024-01-02T03:04:00"})
 
     def test_keys_become_text(self):
-        self.assertEqual(
-            jsonable({2: "a", True: "b", None: "c"}), {"2": "a", "true": "b", "None": "c"}
-        )
+        self.assertEqual(jsonable({2: "a", True: "b"}), {"2": "a", "true": "b"})
+
+    def test_a_null_key_is_spelt_null(self):
+        self.assertEqual(jsonable({None: "c"}), {"null": "c"})
 
     def test_sets_and_tuples_become_lists(self):
         self.assertEqual(jsonable({"t": (1, 2), "s": {3}}), {"t": [1, 2], "s": [3]})

@@ -3,11 +3,38 @@
 import re
 
 _DECORATION = re.compile(r"^[^\w]*$")
+# A licence or generated-file notice opens its paragraph; a description that only mentions the
+# words ("checks the copyright header") must survive. `DO NOT EDIT` is matched in capitals only,
+# the way generators write it.
 _BOILERPLATE = re.compile(
-    r"copyright|licensed (to|under)|spdx-license|apache\.org/licenses|without warranties"
-    r"|generated (file|automatically)|do not edit|^authors?:",
+    r"^(?:\d+[.)]\s+)?(?:"
+    r"copyright\s+(?:\(c\)|©|\d)"
+    r"|copyright(?:\s+(?:(?-i:[A-Z][\w.,&'-]*)|the|of|by|and|&)){1,6}\s+"
+    r"(?:authors|contributors|holders|inc|llc|ltd|gmbh|corp|foundation|(?:19|20)\d\d)\b"
+    r"|\(c\)\s|©|all rights reserved"
+    r"|spdx-[\w-]+:"
+    r"|(?:this \w+ )?(?:is )?licen[sc]ed (?:to|under)\b"
+    r"|(?:\S+ ){0,4}is (?:free software|distributed in the hope)"
+    r"|permission is hereby granted"
+    r"|the above copyright notice"
+    r"|(?:the|this) software is provided"
+    r"|redistributions? (?:and use|of (?:source|binary)|in (?:source|binary))\b"
+    r"|neither the name of"
+    r"|you should have received a copy"
+    r"|this file is part of (?-i:[A-Z][\w.-]*)(?: (?-i:[A-Z][\w.-]*))*\.?$"
+    r"|unless required by applicable law"
+    r"|you may (?:not use this file|obtain a copy)"
+    r"|see the licen[sc]e"
+    r"|https?://\S*(?:licen[sc]e|apache\.org|gnu\.org)\S*$"
+    r"|authors?:"
+    r"|(?:warning:\s*)?this \w+ (?:is|was) (?:auto-?|automatically )?generated"
+    r"|(?:auto-?generated|generated automatically|generated (?:by|from)|code generated)\b"
+    r"|@generated\b"
+    r")",
     re.I,
 )
+_CLOSING_FRAME = re.compile(r"\s+#+$")
+_GENERATED_MARKER = re.compile(r"\bDO NOT EDIT\b")
 _DIRECTIVE = re.compile(r"^(yaml-language-server|yamllint|zizmor|shellcheck|vim|-\*-)", re.I)
 
 
@@ -43,7 +70,7 @@ def _comment_block(lines: list[str], start: int) -> tuple[str | None, int | None
     for index in range(start, len(lines)):
         line = lines[index].rstrip()
         if line.startswith("#"):
-            body = line.lstrip("#").strip()
+            body = _CLOSING_FRAME.sub("", line.lstrip("#")).strip()
             if not body or _DECORATION.match(body):
                 paragraphs.append([])
             elif not _DIRECTIVE.match(body):
@@ -53,8 +80,15 @@ def _comment_block(lines: list[str], start: int) -> tuple[str | None, int | None
     return _join(paragraphs), None
 
 
+def _is_boilerplate(paragraph: str) -> bool:
+    """Tell whether a paragraph is a licence or generated-file notice."""
+    return (
+        _BOILERPLATE.match(paragraph) is not None or _GENERATED_MARKER.search(paragraph) is not None
+    )
+
+
 def _join(paragraphs: list[list[str]]) -> str | None:
     """Join the lines of each paragraph, drop boilerplate paragraphs and separate with a blank."""
     texts = (" ".join(lines) for lines in paragraphs if lines)
-    text = "\n\n".join(paragraph for paragraph in texts if not _BOILERPLATE.search(paragraph))
+    text = "\n\n".join(paragraph for paragraph in texts if not _is_boilerplate(paragraph))
     return text or None

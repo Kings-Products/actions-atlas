@@ -121,6 +121,21 @@ class ActionDiscoveryTests(RepoCase):
 
         self.assertEqual(list(found.actions), ["actions"])
 
+    def test_a_runs_using_with_surrounding_spaces_is_trimmed(self):
+        found = self.discover({"a/action.yml": "runs: {using: ' composite '}\n"})
+
+        action_ = found.actions["a"]
+        self.assertEqual((action_.type, action_.using), (ActionType.COMPOSITE, "composite"))
+        self.assertEqual(action_.runs["using"], " composite ")
+
+    def test_a_blank_runs_using_is_missing(self):
+        found = self.discover({"a/action.yml": "runs: {using: '  '}\n"})
+
+        self.assertEqual(
+            [(item.path, item.reason) for item in found.skipped],
+            [("a/action.yml", "missing runs.using")],
+        )
+
     def test_the_type_follows_runs_using(self):
         found = self.discover(
             {
@@ -149,6 +164,53 @@ class ActionDiscoveryTests(RepoCase):
         found = self.discover(files)
 
         self.assertEqual(list(found.actions), ["x/keep"])
+
+    def test_a_declared_list_replaces_the_default_folders(self):
+        self.write({"x/fixtures/action.yml": action(), "x/dist/action.yml": action()})
+
+        found = discover(self.root, ["dist"])
+
+        self.assertEqual(list(found.actions), ["x/fixtures"])
+
+    def test_a_declared_name_is_excluded_at_any_depth(self):
+        self.write(
+            {
+                "dist/action.yml": action(),
+                "a/b/dist/action.yml": action(),
+                "a/ok/action.yml": action(),
+            }
+        )
+
+        found = discover(self.root, ["dist"])
+
+        self.assertEqual(list(found.actions), ["a/ok"])
+
+    def test_a_declared_path_is_excluded_only_from_the_repository_root(self):
+        self.write(
+            {
+                "docs/examples/action.yml": action(),
+                "docs/examples/inner/action.yml": action(),
+                "other/docs/examples/action.yml": action(),
+            }
+        )
+
+        found = discover(self.root, ["docs/examples"])
+
+        self.assertEqual(list(found.actions), ["other/docs/examples"])
+
+    def test_a_root_path_of_one_name_leaves_deeper_folders_of_that_name(self):
+        self.write({"examples/action.yml": action(), "docs/examples/action.yml": action()})
+
+        found = discover(self.root, ["./examples"])
+
+        self.assertEqual(list(found.actions), ["docs/examples"])
+
+    def test_the_git_folder_is_left_out_even_when_the_list_is_empty(self):
+        self.write({".git/x/action.yml": action(), "ok/action.yml": action()})
+
+        found = discover(self.root, [])
+
+        self.assertEqual(list(found.actions), ["ok"])
 
     def test_a_root_living_under_a_folder_called_fixtures_is_still_scanned(self):
         found = discover(FIXTURES / "full")

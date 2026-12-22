@@ -114,25 +114,34 @@ actions-atlas inspect <repo> [-o model.json] [--repository owner/name] [--config
 | Option | Meaning |
 |---|---|
 | `-o`, `--output` | Write the JSON to a file instead of stdout |
-| `--repository` | `owner/name` of the repository (exit code 2 for any other form); default is the `origin` remote of the folder, when the folder is the root of its git repository |
-| `--config` | Handoff rules file; default is `actions-atlas.yml` or `.actions-atlas.yml` at the repo root |
+| `--repository` | `owner/name` of the repository, in GitHub's shape: an owner starting with a letter or digit, a repository other than `.` and `..` (exit code 2 for any other form); default is the `origin` remote of the folder, when the folder is the root of its git repository |
+| `--config` | Config file, with handoff rules and the `exclude` list; default is `actions-atlas.yml` or `.actions-atlas.yml` at the repo root |
 
 Exit code 2 means a usage error (not a folder, invalid config, malformed `--repository`); exit code 1
 means the output could not be written (a missing folder for `-o`, a closed pipe). A file that cannot be
-read never fails the run: it is listed in `skipped` with the reason, which includes a file whose
-processing failed unexpectedly.
+read never fails the run: it is listed in `skipped` with the reason, which includes a file nested
+more than 200 levels deep and a file whose processing failed unexpectedly.
 
 YAML is read with the YAML 1.2 rules GitHub uses, not the YAML 1.1 of most libraries: `on`, `off`,
 `yes` and `no` stay text, `0755` is the number 755, and only `true` and `false` (in the casings the
-core schema allows) are booleans. A YAML anchor that refers to its own node, or aliases that expand into
+core schema allows) are booleans. A plain `=` is text, a `<<` key is an ordinary key (merge keys are
+not part of YAML 1.2 and GitHub's parser does not enable them), and a `null` key is spelt `null`. A YAML anchor that refers to its own node, or aliases that expand into
 more than 500,000 values, send the file to `skipped`; `.nan` and `.inf` become the text `.nan`,
 `.inf`, `-.inf` since JSON has no such numbers.
+
+Trust model: the folder is read, never run. The files are parsed as data and nothing in them is
+executed. The only program started is `git`, to read the remote, the tags and the commit. Each call
+switches off `core.fsmonitor` and the hooks path, takes no optional lock, never fetches missing objects
+(`GIT_NO_LAZY_FETCH`) and allows no transport, so a `.git/config` that names a program (a monitor, hooks,
+the ssh command of a partial clone's remote) does not get it run. Tests cover the monitor setting and
+the partial clone case; other configuration is not audited. Git's refusal to open a repository owned by
+another user stays on.
 
 ### What is read
 
 | Source | Key in the model |
 |---|---|
-| Every `action.yml` / `action.yaml`, except below `.git`, `node_modules`, `__tests__`, `fixtures`, `testdata` | `actions`, keyed as described below |
+| Every `action.yml` / `action.yaml`, except below `.git`, `node_modules`, `__tests__`, `fixtures`, `testdata` (the `exclude` key of the config replaces that list, see below; `.git` is always left out) | `actions`, keyed as described below |
 | Every `.yml` / `.yaml` directly in `.github/workflows/` | `workflows`, keyed by the file name without extension |
 
 An action without `runs.using` and any file that is not valid YAML go to `skipped`. When a folder
@@ -154,28 +163,78 @@ goes to `skipped`. The keys do not depend on the order files are found in.
 | `actions.<key>` | `name`, `description`, `inputs`, `outputs`, `runs`, `type` (`composite`, `docker`, `node`, `unknown`), `using` (`runs.using`, trimmed; `runs` keeps it as written), `source` |
 | `workflows.<key>` | `name`, `on` (raw), `triggers`, `reusable`, `os`, `permissions`, `concurrency`, `jobs`, `source`, `leading_comment`, `handoffs` |
 | `workflows.<key>.jobs.<id>` | The job as written, plus `os` (derived; the model holds it apart from the raw job): `linux`, `windows`, `macos`, `expression`, `none` (calls a reusable workflow) or `unknown` (a label that names no system) |
-| `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`), `exits` and `entries` (`job`, `kind`, `name`, `via`, and `if` for run artifacts) |
+| `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`, and `uncertain` when true), `exits` and `entries` (`job`, `kind`, `name`, `via`, `if` for run artifacts, and `uncertain` when true) |
 | `used_by` | `action:<key>` or `workflow:<key>` to the sorted list of workflows and actions of the same repository that use it |
 | `skipped` | `path`, `kind` (`action` or `workflow`), `reason` |
 
 Notes:
 
-- `leading_comment` is the `#` block before the first key, or the one right after `name:`; license
-  headers and editor directives are dropped. It is null when there is none.
+- `leading_comment` is the `#` block before the first key, or the one right after `name:`. A paragraph
+  that opens like a licence notice (`Copyright (c) ...`, `SPDX-License-Identifier:`, `Licensed under ...`)
+  or a generated-file notice (`This file is auto-generated`, `DO NOT EDIT`), and editor directives, are
+  dropped; a description that merely mentions those words stays. It is null when there is none.
 - A reference is local when `uses` is `./path`, or `owner/repo/path@ref` with `owner/repo` equal to the
   repository name.
 - `edges` link a job to a job it waits for when the consumer reads `needs.<job>.outputs.<name>` of a
   job it lists in `needs`, or downloads an artifact that job uploaded. For artifacts, the producer can
   be any job in the consumer's `needs` chain, direct or not; the edge starts at the job that uploads.
-- Artifact names that hold `${{ ... }}` expressions are matched as patterns: each expression stands for
-  any text, on both the upload and the `download-artifact` `name` or `pattern`. An upload with an
-  expression is an `exit` only when no download in the workflow can match it, so a name that is only an
-  expression matches every download.
+  Job ids and output names match without regard to case, as GitHub contexts do, in the dotted and the
+  `['bracket']` forms; so do `inputs.x` and `inputs['x']`.
+- A download takes an upload only when it can run after it: the uploading job is in the downloading
+  job's `needs` chain, or it is the same job and the download step comes later. Jobs that run in
+  parallel hand nothing to each other, so the upload stays an exit.
+- A `download-artifact` step that reads another run (it gets a `github-token` and a `run-id` other
+  than `${{ github.run_id }}`, or a `repository` other than this one or `${{ github.repository }}`;
+  a literal `run-id` or `${{ github.event.workflow_run.id }}` is another run even in this repository)
+  takes none of this run's artifacts and makes no edge. It is an `entry` of kind `run-artifact`, named
+  by its `name`, else its `pattern`, else its `artifact-ids`, else `*`. The action reads `run-id` and
+  `repository` only together with a `github-token`, so without one the step reads this run. The entry
+  is `uncertain` when the run is only known at run time (a `run-id` or `repository` that is an
+  expression, such as a step output, which may well be the current run).
+- `artifact-ids` takes only what it can be traced to: an item `${{ needs.<job>.outputs.<x> }}`
+  whose output is exactly `${{ steps.<id>.outputs.artifact-id }}` of an upload step with that `id` in
+  that job. Any other id takes no file, and an upload nothing else downloads stays an exit.
+- `actions/upload-artifact/merge` is a download of its `pattern` (default `*`) followed by an upload of
+  its `name` (default `merged-artifacts`).
+- Artifact names that hold `${{ ... }}` expressions are matched by these rules, in this order (the
+  same list heads `_flow.py`):
+  1. `artifact-ids` takes the upload an id traces to, and nothing else.
+  2. A download with no `name` and no `pattern` takes every upload.
+  3. A name that is exactly `${{ needs.<job>.outputs.<x> }}` is read as the text that job output
+     holds, on both sides (in the called workflow's own jobs when it is written there). Then each
+     `${{ matrix.<k> }}` becomes the value of `k` in every combination of that job's
+     `strategy.matrix`: an `include` row extends the combinations it agrees with, or is one more
+     combination, and a literal `exclude` removes the ones it matches. A key with any expression or
+     non-text value, an `include` that is an expression, an `include` or `exclude` that names a
+     matrix key the name does not use, or more than 64 combinations is left as written, and so is a
+     `pattern`, which is neither traced nor expanded. A name written in a called workflow is read
+     there, with that workflow's own matrix and `env` (a job `env` key that is not plain text hides
+     the workflow's), before the caller sees it; what it leaves unresolved is never read against the
+     caller and matches only as `uncertain`. The text the caller passes through `with:` is the
+     caller's own, and is read there.
+  4. The same expression on both sides is one artifact; it does not cover globs. It is certain when
+     its value is the same for the whole run (`github.*` except `job` and `action*`, `needs.*`,
+     `inputs.*`, `vars.*`, an `env` key of the workflow that no job redefines, a `matrix` key defined
+     in the same way in both jobs) and always inside one job, and `uncertain` otherwise (`steps.*`,
+     `runner.*`, `github.job`, job `env`, an expression with no reference to read such as
+     `toJSON(matrix)`).
+  5. Names without an expression match when equal; a `pattern` follows glob rules.
+  6. Otherwise an expression stands for any text, so a name or pattern that some text could satisfy is
+     an `uncertain` match, unless a `*` of the pattern covers the expression (`digests-*` takes
+     `digests-${{ x }}` for certain). A name that is only expressions matches nothing else.
+  7. A download named by an output of the uploading job that cannot be read (the job calls a
+     workflow, or sets the output from a local action) takes that job's uploads, `uncertain`.
+  Rare patterns are left as a guess instead of being traced further.
+- `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only by rules 4 (not
+  shared), 6 or 7, on a `run-artifact` exit whose name holds an expression or that such a match takes
+  (it stays an exit, so the guess never hides it), and on an entry from another run that is only known
+  at run time: each rests on a guess about a value known only when the workflow runs.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
-  matched by a rule. An `entry` is a file brought into the run by a rule. `via` is `step`, the local
-  action that holds the step, or `workflow <key>` for a called local workflow. Uploads inside local
-  composite actions and called workflows are attributed to the calling job, with `${{ inputs.x }}`
-  resolved from the caller's `with`, then the input default.
+  matched by a rule. An `entry` is a file brought into the run by a rule, or by a download of another run. `via` is the local action a
+  rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for
+  a step written in the job, else the local composite action that holds the step; `workflow <key>` for a
+  called local workflow. Uploads inside local composite actions and called workflows are attributed to
+  the calling job, with `${{ inputs.x }}` resolved from the caller's `with`, then the input default.
 
 ### Handoff rules
 
@@ -185,7 +244,7 @@ Built-in rules cover `gh release upload`, `actions/upload-pages-artifact`, `acti
 
 ```yaml
 handoffs:
-  - action: git/release-publish   # a local action, by its key
+  - action: git/release-publish   # a local action: its key, short name or folder path
     input: asset-path             # optional: only when the step sets this input
     role: exit                    # exit or entry
     kind: release-asset           # free text shown in the docs
@@ -200,9 +259,31 @@ handoffs:
     name: downloaded file
 ```
 
+A rule names a local action by its key, by its short name (the folder below a top-level `actions/` or
+`.github/actions/`) or by its folder path, so it keeps matching when a same-named sibling turns every
+key into a full path. A key or a folder path wins over a short name, so a root `publish/` and an
+`actions/publish/` are each named by their own path. A rule that names an action whose file could not be
+read is ignored: that file is already in `skipped`. A name that matches two actions (`publish` when both `actions/publish` and
+`.github/actions/publish` exist) or none is a usage error that lists the candidates; spell the folder
+path to pick one.
+
 Each rule sets exactly one of `action`, `uses`, `run`, plus `role`, `kind` and `name`; `uses` has no
-`@ref`, and every field is text. A misspelt top-level key (the only one is `handoffs`), an unknown rule
+`@ref`, and every field is text. A misspelt top-level key (they are `handoffs` and `exclude`), an unknown rule
 field, a value of the wrong type or a file that is not valid UTF-8 is a usage error (exit code 2).
+
+### Excluded folders
+
+```yaml
+exclude:          # replaces the default list: node_modules, __tests__, fixtures, testdata
+  - node_modules
+  - examples/legacy
+```
+
+Each entry is a folder name, which is skipped at any depth, or a path from the repository root
+(`examples/legacy`), which is skipped only there. A single name written `./examples` or `examples/`
+is also a path from the root, so only the top-level `examples` is skipped. An empty list excludes nothing, `.git` is always left
+out, and an entry that is empty, absolute or holds `.` or `..` is a usage error. Only the search for
+`action.yml` files uses the list; the workflows folder is always read.
 
 ## Development
 

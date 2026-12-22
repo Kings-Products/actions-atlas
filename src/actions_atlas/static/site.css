@@ -136,6 +136,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .tag.req { border-color: var(--accent); color: var(--accent); }
 .tag.dep { border-style: dashed; color: var(--text); }
 .mk { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; font: 500 var(--fs-caption)/var(--lh-caption) var(--font-mono); color: var(--text-2); white-space: nowrap; }
+.mk.possible { height: 16px; padding: 0 4px; border-style: dashed; font-style: italic; }
 .mk.axes { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg); color: var(--text); font: 500 var(--fs-small)/var(--lh-caption) var(--font-ui); cursor: pointer; text-decoration: none; }
 .btn:hover { background: var(--bg-muted); color: var(--text); }
@@ -386,6 +387,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .hmark.value { width: var(--marker-value, 18px); height: var(--marker-value, 18px); }
 .hmark.value .icon { --icon-size: 10px; }
 .hmark:hover, .hmark[aria-expanded="true"], .hmark.hl { border-color: var(--accent); color: var(--accent); }
+.hmark.possible { border-style: dashed; }
 .hmark.demo { position: static; transform: none; cursor: default; }
 .term { position: relative; z-index: 1; display: grid; gap: 2px; width: var(--term-w); padding: var(--s2) var(--s3); border: 1px dashed var(--text-3); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .term > * { display: block; min-width: 0; }

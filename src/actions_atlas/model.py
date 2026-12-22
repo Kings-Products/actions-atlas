@@ -80,15 +80,20 @@ class Edge:
     """Names of the artifacts the producer uploads and the consumer downloads."""
     values: tuple[str, ...]
     """Names of the producer's outputs the consumer reads."""
+    uncertain: bool = False
+    """Whether a file was matched only because an expression in a name stands for any text."""
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form."""
-        return {
+        """Return the JSON-ready form; `uncertain` is present only when true."""
+        edge: dict[str, Any] = {
             "from": self.producer,
             "to": self.consumer,
             "files": list(self.files),
             "values": list(self.values),
         }
+        if self.uncertain:
+            edge["uncertain"] = True
+        return edge
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,12 +104,17 @@ class Handoff:
     kind: HandoffKind | str
     name: str
     via: str
-    """`step`, the local action that holds the step, or `workflow <key>` for a called workflow."""
+    """What carries the handoff: the local action a rule names (`action:` rules), else `step` for a
+    step written in the job or the local action that holds the step; `workflow <key>` for a called
+    workflow."""
     condition: str | None = None
     """The `if` of the step, kept for run artifacts."""
+    uncertain: bool = False
+    """Whether the row rests on a guess: the name of an uploaded artifact holds an expression, or
+    the run an entry reads from is only known at run time."""
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form; `if` is present only when the step has a condition."""
+        """Return the JSON-ready form; `if` and `uncertain` are present only when set."""
         row: dict[str, Any] = {
             "job": self.job,
             "kind": str(self.kind),
@@ -113,6 +123,8 @@ class Handoff:
         }
         if self.condition is not None:
             row["if"] = self.condition
+        if self.uncertain:
+            row["uncertain"] = True
         return row
 
 
@@ -182,6 +194,8 @@ class Workflow:
     source: str
     leading_comment: str | None
     handoffs: Handoffs = field(default_factory=Handoffs)
+    env: YamlMapping = field(default_factory=dict)
+    """The `env` of the workflow as written; it is not part of the JSON."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form; each job gets its system under `os`."""
