@@ -1,5 +1,17 @@
 # Contributing
 
+## From an idea to a merge
+
+| Step | What to do |
+|---|---|
+| 1. Issue | [Open one](https://github.com/Kings-Products/actions-atlas/issues/new/choose) and wait for a maintainer to agree before writing code. A typo or another small fix can go straight to a pull request |
+| 2. Fork | Fork the repository and work in a branch of your fork: only maintainers push here |
+| 3. Pull request | Open it from your fork into `main`, with `Fixes #<issue>` in the text. [Pull requests](#pull-requests) has the rules |
+| 4. CI | On your first pull request, CI starts after a maintainer allows it |
+| 5. Review | A maintainer reviews it and merges it |
+
+A security problem never goes in an issue: see [SECURITY.md](./SECURITY.md).
+
 ## Set up
 
 Python 3.11 or newer and git.
@@ -98,7 +110,7 @@ The site is published by each release. To publish a text or site fix without one
 |---|---|
 | Target | `main` or an `epic/**` branch |
 | Scope | One change per pull request |
-| Title | `[MINOR] Add the parser`: `[PATCH]`, `[MINOR]` or `[NONE]`, with an optional card bracket before it (`[KTK-1][PATCH] ...`) |
+| Title | `[MINOR] Add the parser`: `[PATCH]`, `[MINOR]` or `[NONE]`, with an optional card bracket before it (`[KTK-1][PATCH] ...`). The maintainer fixes it when it is wrong |
 | `[MAJOR]` | Only when the maintainer asks: the project stays on 0.x |
 | Drafts | CI runs only on pull requests that are ready for review |
 | Checks | `Result` is the check that must pass |
