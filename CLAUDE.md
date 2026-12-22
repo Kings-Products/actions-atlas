@@ -1,8 +1,8 @@
 # Actions Atlas
 
-Python CLI (`actions-atlas`) that will read a GitHub Actions repository (`action.yml` files and
-reusable workflows) and generate a static reference site. Package `actions_atlas` under `src/`;
-`inspect` prints the JSON model, `build` is still a stub that exits with code 2.
+Python CLI (`actions-atlas`) that reads a GitHub Actions repository (`action.yml` files and reusable
+workflows) and generates a static reference site. Package `actions_atlas` under `src/`; `inspect`
+prints the JSON model, `build` renders the site.
 
 ## Layout
 
@@ -19,10 +19,31 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 | `_handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
-| `_gitinfo.py` | `version`, `ref` and the repository name from git |
+| `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git |
+| `render/__init__.py` | Renderer API: `build_site`, `SiteOptions`, `Style`, `resolve_ref`, `load_coverage`, `OptionsError` |
+| `render/_site.py` | `build_site`: renders into a temporary folder, then publishes it |
+| `render/_output.py` | Output-folder safety: refusals, the `.actions-atlas.json` manifest, publishing |
+| `render/_yaml_text.py` | YAML text for the usage snippets (plain, quoted or block scalars, verified by a round trip) |
+| `render/_options.py` | `SiteOptions`, `Style`, ref resolution and the coverage file |
+| `render/_context.py` | `SiteContext`: what every page builder shares (model, links, prose, `uses` resolver) |
+| `render/_action.py`, `_workflow.py`, `_catalog.py`, `_sidebar.py` | One builder per page type, returning the typed views |
+| `render/_params.py`, `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
+| `render/_views.py` | The dataclasses handed to the templates |
+| `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
+| `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
+| `templates/` | `base.html`, one template per page type, `partials/` (macros, sprite) and `sections/` (one per section kind) |
+| `static/` | `site.css` (tokens first, labelled sections) and `site.js` (small named functions) |
 
 A leading underscore marks a module that is not public API. Tests mirror `src/`: `tests/test_<module>.py`
-(without the underscore) covers `src/actions_atlas/[_]<module>.py`.
+(without the underscore) covers `src/actions_atlas/[_]<module>.py`, and `tests/render/test_<module>.py`
+covers `render/`. `tests/render/support.py` holds the HTML parser, the link checker and `SiteCase`;
+`tests/render/chrome.py` finds Chrome and runs a page headless for the browser smoke test.
+
+Templates do presentation only: every value comes from a dataclass in `render/_views.py`. A section is
+a `Section(kind, ...)` rendered by `templates/sections/<kind>.html`; a page lists its sections and the
+"On this page" list is derived from the same list. Output must stay deterministic (sorted iteration,
+no timestamps). Icons are defined once, as a sprite in `partials/icons.html`. Generated pages use no
+inline `style=` except computed custom properties, and no inline script beyond the theme init.
 
 Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
 Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.
@@ -34,7 +55,8 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
   not say it). `ruff` rule group `D` enforces it outside `tests/`.
 - A docstring or comment must make sense to someone who opens only that file. Comments only for a
   non-obvious why.
-- Closed sets are `enum.StrEnum`s in `model.py`, never string literals; values equal the JSON text.
+- Closed sets are `enum.StrEnum`s, never string literals: in `model.py` when they reach the JSON, in
+  `render/_views.py` when they only drive the page views.
 - Shapes we own are `@dataclass`es (frozen/slots where it fits) with `to_dict()`; raw YAML passed
   through untouched stays in plain mappings typed `YamlMapping`.
 - YAML is read with YAML 1.2 core rules, as GitHub does: `on`, `off`, `yes` and `no` are text,
@@ -50,6 +72,15 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
   named parameters (no `**kwargs` bags). Split a function that mixes parsing, decision and assembly.
 - Tests mirror `src/` (one module per source module), names state the behaviour, bodies run Given /
   When / Then separated by blank lines, one behaviour per test.
+- JavaScript is tested in a real browser: `tests/render/test_site_js.py` loads built pages in headless
+  Chrome with the standard library only (no npm). It is skipped when Chrome is missing, except when
+  the `CI` environment variable is set, where a missing Chrome is a failure.
+- Accessibility is tested, not assumed: text and control-border tokens keep their WCAG contrast
+  (`ContrastTests`), a control changes its label or `aria-pressed` but never both, dialogs have a
+  name, and every page keeps its skip link.
+- The output folder is never cleaned by guesswork: a build deletes only the files its own manifest
+  lists, refuses a folder that is not empty and has no manifest, and refuses the repository folder,
+  its parents and any folder holding a file it read. Reproduce deletion bugs only on throwaway copies.
 
 ## Commands
 

@@ -1,17 +1,14 @@
 import contextlib
 import io
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from actions_atlas import __version__
-from actions_atlas.cli import (
-    NOT_IMPLEMENTED_EXIT_CODE,
-    USAGE_EXIT_CODE,
-    WRITE_ERROR_EXIT_CODE,
-    main,
-)
+from actions_atlas.cli import USAGE_EXIT_CODE, WRITE_ERROR_EXIT_CODE, main
 
 FULL = Path(__file__).parent / "fixtures" / "full"
 
@@ -34,18 +31,269 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(out.strip(), f"actions-atlas {__version__}")
 
 
-class BuildStubTests(unittest.TestCase):
-    def test_build_exits_with_the_not_implemented_code(self):
-        code, _, err = run("build", "some/repo", "-o", "out")
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+    )
 
-        self.assertEqual(code, NOT_IMPLEMENTED_EXIT_CODE)
-        self.assertIn("not implemented yet", err)
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "site"
+
+    def test_build_writes_the_catalog_and_a_page_per_action_and_workflow(self):
+        code, _, _ = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, 0)
+        self.assertTrue((self.out / "index.html").is_file())
+        self.assertTrue((self.out / "assets" / "site.css").is_file())
+        self.assertTrue((self.out / "workflows" / "ci.html").is_file())
 
     def test_build_requires_an_output_folder(self):
         code, _, err = run("build", "some/repo")
 
         self.assertEqual(code, USAGE_EXIT_CODE)
         self.assertIn("--output", err)
+
+    def test_build_of_a_missing_folder_is_a_usage_error(self):
+        code, _, err = run("build", "/nonexistent/repo", "-o", str(self.out))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("is not a folder", err)
+
+    def test_build_with_an_unknown_style_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--style", "nope")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nope", err)
+
+    def test_build_with_a_bad_coverage_file_is_a_usage_error(self):
+        code, _, err = run(
+            "build", str(FULL), "-o", str(self.out), "--coverage", "/nonexistent.json"
+        )
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nonexistent.json", err)
+
+    def test_build_with_a_malformed_repository_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "nope")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("owner/name", err)
+
+    def test_build_into_an_output_that_is_a_file_exits_with_the_write_error_code(self):
+        blocker = self.out / "blocker"
+        self.out.mkdir()
+        blocker.write_text("x", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(blocker), "--repository", "fixture/repo")
+
+        self.assertEqual(code, WRITE_ERROR_EXIT_CODE)
+        self.assertIn("cannot write", err)
+
+    def copy_of_the_fixture(self) -> Path:
+        copy = self.out.parent / "repo"
+        shutil.copytree(FULL, copy)
+        return copy
+
+    def tree(self, folder: Path) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()
+        }
+
+    def test_build_into_the_repository_folder_is_refused_and_deletes_nothing(self):
+        repo = self.copy_of_the_fixture()
+        before = self.tree(repo)
+
+        code, _, err = run("build", str(repo), "-o", str(repo), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("repository folder", err)
+        self.assertEqual(self.tree(repo), before)
+
+    def test_build_into_a_dot_inside_the_repository_is_refused_and_deletes_nothing(self):
+        repo = self.copy_of_the_fixture()
+        before = self.tree(repo)
+
+        with contextlib.chdir(repo):
+            code, _, _ = run("build", ".", "-o", ".", "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertEqual(self.tree(repo), before)
+
+    def test_build_into_the_parent_of_the_repository_is_refused(self):
+        repo = self.copy_of_the_fixture()
+
+        code, _, err = run("build", str(repo), "-o", str(repo.parent))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("parents", err)
+
+    def test_build_into_a_folder_with_other_files_asks_for_an_empty_folder(self):
+        self.out.mkdir()
+        (self.out / "notes.txt").write_text("mine", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("pick an empty folder", err)
+        self.assertEqual(self.tree(self.out), {"notes.txt": b"mine"})
+
+    def test_build_into_a_folder_with_a_link_where_the_site_needs_a_folder_says_so(self):
+        self.out.mkdir()
+        run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+        shutil.rmtree(self.out / "assets")
+        (self.out / "assets").symlink_to(self.out.parent)
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("assets is a symbolic link", err)
+
+    def test_build_names_every_skipped_file_and_its_reason_on_stderr(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, 0)
+        self.assertIn("actions-atlas: skipped .github/workflows/bad.yml:", err)
+        self.assertIn("actions-atlas: skipped actions/noruns/action.yml:", err)
+
+    def page(self, path: str) -> str:
+        return (self.out / path).read_text(encoding="utf-8")
+
+    def repository_with_git(
+        self, remote: str, *tags: str, default_branch: str | None = None
+    ) -> Path:
+        repo = self.copy_of_the_fixture()
+        git(repo, "init", "-q")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "x")
+        git(repo, "remote", "add", "origin", remote)
+        for tag in tags:
+            git(repo, "tag", tag)
+        if default_branch:
+            git(repo, "update-ref", f"refs/remotes/origin/{default_branch}", "HEAD")
+            git(
+                repo,
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                f"refs/remotes/origin/{default_branch}",
+            )
+        return repo
+
+    def test_the_base_url_flag_makes_every_link_and_asset_absolute(self):
+        run(
+            "build",
+            str(FULL),
+            "-o",
+            str(self.out),
+            "--repository",
+            "f/r",
+            "--base-url",
+            "https://docs.test/x",
+        )
+
+        index = self.page("index.html")
+        self.assertIn('href="https://docs.test/x/assets/site.css"', index)
+        self.assertIn('src="https://docs.test/x/assets/site.js"', index)
+        self.assertIn('href="https://docs.test/x/actions/greet.html"', index)
+
+    def test_the_coverage_flag_puts_the_percent_on_the_page_of_the_action(self):
+        coverage = self.out.parent / "coverage.json"
+        coverage.write_text('{"greet": 92}', encoding="utf-8")
+
+        code, _, _ = run("build", str(FULL), "-o", str(self.out), "--coverage", str(coverage))
+
+        self.assertEqual(code, 0)
+        self.assertIn("92%", self.page("actions/greet.html"))
+        self.assertNotIn("92%", self.page("actions/pack.html"))
+
+    def test_a_coverage_key_that_is_not_an_action_is_reported_on_stderr(self):
+        coverage = self.out.parent / "coverage.json"
+        coverage.write_text('{"greet": 92, "ghost": 10}', encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--coverage", str(coverage))
+
+        self.assertEqual(code, 0)
+        self.assertIn("coverage file lists 'ghost', which is not an action", err)
+        self.assertNotIn("'greet'", err)
+
+    def test_the_style_flag_loads_the_file_after_the_default_sheet(self):
+        css = self.out.parent / "theme.css"
+        css.write_text(":root { --accent: red; }", encoding="utf-8")
+
+        run("build", str(FULL), "-o", str(self.out), "--style", str(css))
+
+        self.assertEqual(
+            (self.out / "assets" / "style.css").read_text(), ":root { --accent: red; }"
+        )
+        index = self.page("index.html")
+        self.assertLess(index.index("site.css"), index.index("style.css"))
+
+    def test_a_style_that_does_not_exist_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--style", "nope.css")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nope.css", err)
+
+    def test_the_embed_flag_keeps_the_outline_and_drops_the_theme_button(self):
+        run("build", str(FULL), "-o", str(self.out), "--embed")
+
+        page = self.page("actions/greet.html")
+        self.assertNotIn("data-theme-toggle", page)
+        self.assertIn("On this page", page)
+
+    def test_the_default_branch_of_the_origin_is_the_ref_without_a_version(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", default_branch="trunk")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn(
+            "own/repo/.github/workflows/reusable.yml@trunk", self.page("workflows/reusable.html")
+        )
+
+    def test_the_major_tag_is_the_ref_when_it_exists(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", "v1.2.3", "v1")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertRegex(self.page("workflows/reusable.html"), r"reusable\.yml@v1\s")
+
+    def test_the_exact_version_is_the_ref_when_the_major_tag_does_not_exist(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", "v1.2.3")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn("reusable.yml@v1.2.3", self.page("workflows/reusable.html"))
+
+    def test_a_remote_on_another_host_gets_no_github_links(self):
+        repo = self.repository_with_git("git@gitlab.example.com:own/repo.git")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertNotIn("https://github.com/own/repo", self.page("actions/greet.html"))
+        self.assertNotIn("View source", self.page("actions/greet.html"))
+
+    def test_a_remote_on_github_gets_source_links(self):
+        repo = self.repository_with_git("git@github.com:own/repo.git")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn("https://github.com/own/repo/blob/", self.page("actions/greet.html"))
+
+    def test_the_embed_flag_leaves_out_the_sidebar(self):
+        run("build", str(FULL), "-o", str(self.out), "--embed")
+
+        self.assertNotIn('class="sidebar"', (self.out / "index.html").read_text(encoding="utf-8"))
+
+    def test_the_ref_flag_sets_the_ref_of_usage_snippets(self):
+        run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo", "--ref", "v7")
+
+        page = (self.out / "workflows" / "reusable.html").read_text(encoding="utf-8")
+        self.assertIn("@v7", page)
 
     def test_a_subcommand_is_required(self):
         code, _, _ = run()

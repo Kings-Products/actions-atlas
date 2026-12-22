@@ -1,0 +1,16 @@
+{% from "partials/section.html" import section_frame %}
+{% from "partials/params.html" import head %}
+{% call section_frame(section) %}
+<div class="ptable">
+  {{ head(false, 'Value') }}
+  {% for row in section.body.rows %}
+  <div class="prow" id="{{ row.id }}">
+    <div class="pname"><a href="#{{ row.id }}">{{ row.name }}</a></div>
+    {% if row.value %}<span class="pval" data-label="Value"><code>{{ row.value }}</code></span>{% else %}<span></span>{% endif %}
+    {% if row.description %}
+    <p class="pdesc">{{ row.description }}</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endcall %}
