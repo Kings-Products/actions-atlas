@@ -8,6 +8,7 @@ import re
 
 from ._flowdiff import ChangeState, WorkflowDiff
 from ._flowdraw import LEGEND, job_title, render_diagram, shorten
+from ._flowfiles import clean_name
 
 MAX_COMMENT_CHARS = 65_536
 """GitHub's limit for the body of a comment."""
@@ -20,7 +21,7 @@ _TEXT_WIDTH = 80
 
 def code_span(text: str) -> str:
     """Return `text` as one Markdown code span, whatever backticks or line breaks it holds."""
-    flat = " ".join(shorten(text, _TEXT_WIDTH).split()) or "-"
+    flat = " ".join(shorten(clean_name(text), _TEXT_WIDTH).split()) or "-"
     longest = max((len(run) for run in re.findall(r"`+", flat)), default=0)
     fence = "`" * (longest + 1)
     pad = " " if flat.startswith("`") or flat.endswith("`") else ""
@@ -51,18 +52,26 @@ _STATE_WORDS = {
     ChangeState.ADDED: "new workflow",
     ChangeState.CHANGED: "changed",
     ChangeState.REMOVED: "removed",
+    ChangeState.UNREADABLE: "could not be read",
 }
 
 
+def _state_word(diff: WorkflowDiff) -> str:
+    return "renamed" if diff.renamed_from else _STATE_WORDS[diff.state]
+
+
 def _heading(diff: WorkflowDiff) -> str:
-    word = "renamed" if diff.renamed_from else _STATE_WORDS[diff.state]
     file = code_span(diff.source)
     if diff.renamed_from:
         file += f", renamed from {code_span(diff.renamed_from)}"
-    return f"### {code_span(diff.name)}, {word}\n<sub>{file}</sub>\n"
+    text = f"### {code_span(diff.name)}, {_state_word(diff)}\n<sub>{file}</sub>\n"
+    changes = [*(["trigger"] if diff.trigger_changed else []), *diff.settings_changed]
+    return text + (f"\nWorkflow-level changes: {', '.join(changes)}.\n" if changes else "")
 
 
 def _section(diff: WorkflowDiff) -> str:
+    if diff.state is ChangeState.UNREADABLE:
+        return f"{_heading(diff)}\nNot compared, it could not be read: {code_span(diff.note)}\n"
     diagram = render_diagram(diff)
     if diagram is None:
         return _list_section(diff)
@@ -76,6 +85,8 @@ def _section(diff: WorkflowDiff) -> str:
 
 def _list_section(diff: WorkflowDiff) -> str:
     """The fallback for a workflow too large to draw: its changed jobs as a list."""
+    if diff.state is ChangeState.UNREADABLE:
+        return _section(diff)
     items = [
         f"- {code_span(job_title(job))} ({code_span(job.job_id)}): "
         f"{', '.join(job.labels) or job.state}"
@@ -97,7 +108,7 @@ def _skipped_list(diffs: list[WorkflowDiff], room: int) -> str:
     lines: list[str] = []
     used = len(head) + len(tail) + 40
     for number, diff in enumerate(diffs):
-        line = f"- {code_span(diff.name)} ({code_span(diff.source)}), {_STATE_WORDS[diff.state]}"
+        line = f"- {code_span(diff.name)} ({code_span(diff.source)}), {_state_word(diff)}"
         if used + len(line) + 1 > room:
             lines.append(f"- ... and {len(diffs) - number} more")
             break

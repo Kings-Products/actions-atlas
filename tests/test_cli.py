@@ -108,6 +108,46 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(code, USAGE_EXIT_CODE)
         self.assertIn("is not a folder", err)
 
+    def test_flow_takes_neither_repository_nor_config(self):
+        for option in ("--repository", "--config"):
+            with self.subTest(option):
+                code, _, err = run("flow", str(self.repo), "--base", "HEAD", option, "x")
+
+                self.assertEqual(code, USAGE_EXIT_CODE)
+                self.assertIn("unrecognized arguments", err)
+
+    def test_flow_ignores_a_config_file_whoever_broke_it(self):
+        (self.repo / "actions-atlas.yml").write_text("handoffs: [\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "broken config")
+        (self.repo / "actions-atlas.yml").write_text("{}\n", encoding="utf-8")
+        self.write("jobs:\n  b:\n    runs-on: x\n    steps: []\n")
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("flowchart TD", out)
+
+    def test_flow_says_on_stderr_and_in_the_output_that_a_file_could_not_be_read(self):
+        self.write("jobs:\n  b: [\n")
+
+        code, out, err = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("could not be read", out)
+        self.assertIn(
+            "actions-atlas: could not read .github/workflows/w.yml: head: invalid YAML", err
+        )
+
+    def test_flow_reads_the_head_through_no_symlink(self):
+        outside = self.repo.parent / "outside.yml"
+        outside.write_text("on: push\njobs:\n  z: {runs-on: x}\n", encoding="utf-8")
+        (self.repo / ".github" / "workflows" / "link.yml").symlink_to(outside)
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual((code, out), (0, ""))
+
     def test_flow_requires_a_base(self):
         code, _, err = run("flow", str(self.repo))
 

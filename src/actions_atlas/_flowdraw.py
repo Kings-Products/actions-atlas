@@ -6,6 +6,7 @@ space or a few harmless marks into a numeric entity (`#62;`). Node ids are gener
 """
 
 import re
+from collections import deque
 from typing import Any
 
 from ._flowdiff import ChangeState, JobDiff, StepDiff, WorkflowDiff
@@ -15,13 +16,12 @@ MAX_DIAGRAM_CHARS = 50_000
 MAX_EDGES = 500
 """Mermaid's default `maxEdges`."""
 
-_PLAIN = re.compile(r"[\w .,/+=:'-]")
+_UNSAFE = re.compile(r"[^\w .,/+=:'-]|:(?=//)")
 _OUTPUT_PREFIX = re.compile(r"needs\.[\w-]+\.outputs\.")
 MAX_REDUCED_JOBS = 300
 """Above this many jobs every `needs` edge is drawn: the diagram is too big to read anyway."""
-_EXPRESSION = re.compile(r"\s*\$\{\{\s*(.*?)\s*\}\}\s*", re.DOTALL)
 _NAME_WIDTH = 40
-_CONDITION_WIDTH = 40
+_CONDITION_WIDTH = 60
 _TRIGGER_LINES = 4
 _TRIGGER_VALUES = 3
 MAX_STEP_NODES = 12
@@ -43,11 +43,11 @@ def escape(text: str) -> str:
     """Make `text` safe inside a quoted Mermaid label.
 
     Whitespace collapses to single spaces and unprintable characters become spaces; everything
-    except word characters, space and `.,/+=:'-` is written as a numeric entity, so the text can
-    open no bracket, quote, tag, directive or link.
+    except word characters, space and `.,/+=:'-` (and a colon followed by `//`) is written as a
+    numeric entity, so the text can open no bracket, quote, tag, directive or link.
     """
-    clean = "".join(c if c.isprintable() else " " for c in text)
-    return "".join(c if _PLAIN.fullmatch(c) else f"#{ord(c)};" for c in " ".join(clean.split()))
+    clean = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    return _UNSAFE.sub(lambda found: f"#{ord(found.group())};", clean)
 
 
 def shorten(text: str, width: int) -> str:
@@ -64,6 +64,8 @@ def job_title(job: JobDiff) -> str:
 
 def render_diagram(diff: WorkflowDiff) -> str | None:
     """Return the Mermaid source of a workflow diff, or None when Mermaid would refuse it."""
+    if len(diff.jobs) > MAX_EDGES:
+        return None
     order = _ordered(diff.jobs)
     ids = {job.job_id: f"j{number}" for number, job in enumerate(order, start=1)}
     trigger = _trigger_text(diff.on) + ("<br/>trigger changed" if diff.trigger_changed else "")
@@ -74,10 +76,11 @@ def render_diagram(diff: WorkflowDiff) -> str | None:
     needs = _drawn_needs(order, ids)
     for job in order:
         node = ids[job.job_id]
+        unknown = any(need not in ids for need in _needs(job.job))
         if job.steps:
-            lines += _subgraph(job, node, classes)
+            lines += _subgraph(job, node, classes, unknown)
         else:
-            lines.append(f'    {node}["{_node_text(job)}"]')
+            lines.append(f'    {node}["{_node_text(job, unknown)}"]')
         if job.state in classes:
             classes[job.state].append(node)
     for job in order:
@@ -91,12 +94,14 @@ def render_diagram(diff: WorkflowDiff) -> str | None:
     return text if len(text) <= MAX_DIAGRAM_CHARS and text.count("->") <= MAX_EDGES else None
 
 
-def _subgraph(job: JobDiff, node: str, classes: dict[ChangeState, list[str]]) -> list[str]:
+def _subgraph(
+    job: JobDiff, node: str, classes: dict[ChangeState, list[str]], unknown: bool
+) -> list[str]:
     """Draw a job whose steps changed as a box holding its steps, top to bottom."""
     shown, hidden = _step_nodes(job.steps)
     title = "<br/>".join(
         [f"<b>{escape(shorten(job_title(job), _NAME_WIDTH))}</b>"]
-        + ([escape(", ".join(job.labels))] if job.labels else [])
+        + ([escape(", ".join(_labels(job, unknown)))] if job.labels or unknown else [])
     )
     lines = [f'    subgraph {node}["{title}"]', "        direction TB"]
     previous = None
@@ -201,18 +206,27 @@ def _condition_label(condition: Any) -> str:
     text = _scalar(condition)
     if text is None:
         return ""
-    found = _EXPRESSION.fullmatch(text)
-    condition = _OUTPUT_PREFIX.sub("", found.group(1) if found else text)
-    return escape(shorten(f"if {condition}", _CONDITION_WIDTH))
+    text = text.strip()
+    if text.startswith("${{") and text.endswith("}}") and len(text) >= 5:
+        inner = text[3:-2]
+        if "${{" not in inner and "}}" not in inner:
+            text = inner.strip()
+    text = _OUTPUT_PREFIX.sub("", text).removeprefix("github.event.")
+    return escape(shorten(f"if {text}", _CONDITION_WIDTH))
 
 
-def _node_text(job: JobDiff) -> str:
+def _labels(job: JobDiff, unknown: bool) -> tuple[str, ...]:
+    """The words under a job's name: what changed, and a `needs` that names no job."""
+    return (*job.labels, "needs unknown job") if unknown else job.labels
+
+
+def _node_text(job: JobDiff, unknown: bool) -> str:
     parts = [
         f"<b>{escape(shorten(job_title(job), _NAME_WIDTH))}</b>",
         escape(_what_it_does(job.job)),
     ]
-    if job.labels:
-        parts.append(escape(", ".join(job.labels)))
+    if labels := _labels(job, unknown):
+        parts.append(escape(", ".join(labels)))
     return "<br/>".join(parts)
 
 
@@ -260,6 +274,7 @@ def _trigger_line(event: str, config: Any) -> str:
     if isinstance(config, dict):
         for key, prefix in (("branches", ""), ("tags", "tags ")):
             values = config.get(key)
+            values = [values] if isinstance(values, str) else values
             if isinstance(values, list) and values:
                 return _with_values(event, prefix, [text for v in values if (text := _scalar(v))])
     return event
@@ -271,19 +286,37 @@ def _with_values(event: str, prefix: str, values: list[str]) -> str:
 
 
 def _ordered(jobs: tuple[JobDiff, ...]) -> list[JobDiff]:
-    """Order jobs so a job follows the jobs it needs; ties and cycles keep the file order."""
+    """Order jobs so a job follows the jobs it needs, in one pass.
+
+    Jobs that need nothing come first, in file order, then each job as soon as its needs are all
+    placed. When only a cycle is left, the first job of the file order that is still unplaced starts
+    it.
+    """
     by_id = {job.job_id: job for job in jobs}
+    waiting = {
+        job.job_id: {need for need in _needs(job.job) if need in by_id and need != job.job_id}
+        for job in jobs
+    }
+    dependents: dict[str, list[str]] = {}
+    for job_id, needs in waiting.items():
+        for need in needs:
+            dependents.setdefault(need, []).append(job_id)
+    queue = deque(job_id for job_id, needs in waiting.items() if not needs)
     ordered: list[JobDiff] = []
     placed: set[str] = set()
-    pending = list(jobs)
-    while pending:
-        ready = [
-            job for job in pending if all(n in placed or n not in by_id for n in _needs(job.job))
-        ]
-        batch = ready or pending
-        ordered += batch
-        placed |= {job.job_id for job in batch}
-        pending = [job for job in pending if job.job_id not in placed]
+    unplaced = iter(by_id)
+    while len(ordered) < len(by_id):
+        if not queue:
+            queue.append(next(job_id for job_id in unplaced if job_id not in placed))
+        job_id = queue.popleft()
+        if job_id in placed:
+            continue
+        placed.add(job_id)
+        ordered.append(by_id[job_id])
+        for dependent in dependents.get(job_id, ()):
+            waiting[dependent].discard(job_id)
+            if not waiting[dependent]:
+                queue.append(dependent)
     return ordered
 
 

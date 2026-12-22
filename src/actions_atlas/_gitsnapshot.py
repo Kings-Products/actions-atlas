@@ -1,99 +1,87 @@
-"""Writes the workflow and action files of a git ref into a folder, without running anything.
+"""Reads the workflow files of a git ref as git objects, without running anything.
 
-The repository and its ref come from a pull request. Files are read as git objects (never checked
-out, so no filter, hook or attribute runs), only regular `.yml` and `.yaml` blobs are written, and
-a path that could leave the folder is skipped.
+The repository and its ref come from a pull request. Nothing is checked out (so no filter, hook or
+attribute runs) and nothing is written to disk: only the regular `.yml` and `.yaml` blobs directly
+inside `.github/workflows` are read, through the hardened git call.
 """
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from . import _gitinfo
+from ._flowfiles import WorkflowFile, clean_name, is_workflow_name, within_limits
+from ._references import WORKFLOWS_DIR
 
-MAX_FILE_BYTES = 1_048_576
 _REGULAR_MODES = {"100644", "100755"}
-_YAML_SUFFIXES = {".yml", ".yaml"}
 
 
 class RefError(Exception):
     """The ref does not name a commit, or the repository cannot be read."""
 
 
-def snapshot(repo: Path, ref: str, destination: Path) -> None:
-    """Write the YAML files of `ref` in `repo` below `destination`, which must be empty.
+def base_files(repo: Path, ref: str) -> list[WorkflowFile]:
+    """Return the workflow files of `ref` in `repo`.
 
     Raises:
-        RefError: `repo` is not the root of a git repository, or `ref` is not a commit in it.
+        RefError: `repo` is not the root of a git repository, `ref` is not a commit in it, or an
+            object that the commit lists cannot be read (a partial clone without it, for example):
+            a version that cannot be read completely is never compared as if it were empty.
     """
     if not _gitinfo.is_repository_root(repo):
         raise RefError(f"{repo} is not the root of a git repository")
     commit = _resolve(repo, ref)
-    listing = _gitinfo.git_bytes(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", commit)
+    listing = _gitinfo.git_bytes(repo, "ls-tree", "-l", "-z", commit, "--", f"{WORKFLOWS_DIR}/")
     if listing is None:
         raise RefError(f"cannot read the files of {ref!r}")
-    wanted = list(_wanted(listing))
-    contents = _gitinfo.git_bytes(
-        repo, "cat-file", "--batch", stdin="".join(f"{oid}\n" for oid, _ in wanted).encode()
-    )
-    for (_, path), data in zip(wanted, _blobs(contents or b"", len(wanted)), strict=False):
-        if data is not None:
-            _write(destination, path, data)
+    entries = list(_entries(listing))
+    refused = within_limits([(name, size) for _, name, size in entries])
+    wanted = [(oid, name) for oid, name, _ in entries if name not in refused]
+    blobs = _read_blobs(repo, [oid for oid, _ in wanted])
+    files = [WorkflowFile(name, content) for (_, name), content in zip(wanted, blobs, strict=True)]
+    return files + [WorkflowFile(name, None, reason) for name, reason in sorted(refused.items())]
 
 
 def _resolve(repo: Path, ref: str) -> str:
     if not ref or ref.startswith("-"):
         raise RefError(f"unknown git ref {ref!r}")
-    out = _gitinfo.git_bytes(
+    found = _gitinfo.git_bytes(
         repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"
     )
-    if not out:
+    if not found:
         raise RefError(f"unknown git ref {ref!r}")
-    return out.decode().strip()
+    return found.decode().strip()
 
 
-def _wanted(listing: bytes):
-    """Yield (blob id, path) of every regular small YAML file of a `git ls-tree -l -z` listing."""
+def _entries(listing: bytes):
+    """Yield (blob id, name, size) of each regular workflow file in a `ls-tree -l -z` listing."""
     for entry in listing.split(b"\0"):
         head, _, raw_path = entry.partition(b"\t")
         fields = head.decode("ascii", errors="replace").split()
         if len(fields) != 4 or fields[0] not in _REGULAR_MODES or fields[1] != "blob":
             continue
-        try:
-            path, size = raw_path.decode("utf-8"), int(fields[3])
-        except ValueError:
+        name = clean_name(raw_path.decode("utf-8", errors="replace").rsplit("/", 1)[-1])
+        if not is_workflow_name(name):
             continue
-        if size <= MAX_FILE_BYTES and _is_safe(path):
-            yield fields[2], path
+        if not fields[3].isdigit():
+            raise RefError(f"cannot read the workflow file {name}: the object is missing")
+        yield fields[2], name, int(fields[3])
 
 
-def _is_safe(path: str) -> bool:
-    pure = PurePosixPath(path)
-    parts = pure.parts
-    return (
-        pure.suffix.lower() in _YAML_SUFFIXES
-        and not pure.is_absolute()
-        and all(part not in ("", ".", "..") and part.lower() != ".git" for part in parts)
-        and "\\" not in path
+def _read_blobs(repo: Path, oids: list[str]) -> list[bytes]:
+    """Return the content of each blob, in order; raise `RefError` when any cannot be read."""
+    if not oids:
+        return []
+    stream = _gitinfo.git_bytes(
+        repo, "cat-file", "--batch", stdin="".join(f"{oid}\n" for oid in oids).encode()
     )
-
-
-def _blobs(stream: bytes, count: int):
-    """Yield each requested blob of `git cat-file --batch` output, None when it is missing."""
-    position = 0
-    for _ in range(count):
+    if stream is None:
+        raise RefError("cannot read the workflow files: git cat-file failed")
+    blobs, position = [], 0
+    for oid in oids:
         end = stream.find(b"\n", position)
-        if end == -1:
-            return
-        header = stream[position:end].split()
-        position = end + 1
+        header = stream[position:end].split() if end != -1 else []
         if len(header) != 3 or header[1] != b"blob":
-            yield None
-            continue
+            raise RefError(f"cannot read the workflow file {oid}: the object is missing")
         size = int(header[2])
-        yield stream[position : position + size]
-        position += size + 1
-
-
-def _write(destination: Path, relative: str, data: bytes) -> None:
-    target = destination / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+        blobs.append(stream[end + 1 : end + 1 + size])
+        position = end + 1 + size + 1
+    return blobs

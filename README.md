@@ -321,7 +321,7 @@ out, and an entry that is empty, absolute or holds `.` or `..` is a usage error.
 ## The `flow` command
 
 ```bash
-actions-atlas flow <repo> --base <git ref> [-o FILE] [--repository owner/name] [--config rules.yml]
+actions-atlas flow <repo> --base <git ref> [-o FILE]
 ```
 
 Compares the working tree of `<repo>` with the version at `--base` and draws the workflows that changed
@@ -329,37 +329,53 @@ as vertical Mermaid flowcharts in Markdown, ready for a pull request comment. Ev
 the YAML; no model is involved. The output is empty (exit code 0) when no workflow changed. An unknown
 ref, or a folder that is not the root of a git repository, is a usage error (exit code 2).
 
+Only `.github/workflows` is read, on both sides, with workflow discovery alone: no `action.yml`, no
+config file, no handoffs (so `--repository` and `--config` do not exist here). Both sides follow the
+same rules: regular files only (a symlink is never read), at most 1 MiB per file and 8 MiB in all (a
+file over a cap is reported as unreadable), nothing written to disk.
+
 | What changed | How it is shown |
 |---|---|
 | A workflow added or removed | Every job is drawn as new or removed |
 | A job added or removed | One box, labelled `new` or `removed`; a removed job keeps its old edges, dashed |
-| A job's display name, `needs`, `if`, `runs-on`, called workflow, `with`, `secrets`, `permissions`, `strategy` or environment | One amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `with`, `secrets`, `permissions`, `matrix`, `environment` (`needs: a` and `needs: [a]` are equal) |
+| A job's display name, `needs`, `if`, `runs-on`, called workflow, `with`, `secrets`, `permissions`, `strategy` or environment | One amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `inputs`, `secrets`, `permissions`, `matrix`, `environment` (`needs: a` and `needs: [a]` are equal) |
+| Any other key of a job (`env`, `timeout-minutes`, `container`, `services`, `concurrency`, `defaults`, `outputs`, `continue-on-error`, ...) | The same box, labelled `settings` |
 | A workflow's `on` | The workflow is changed and its trigger node is amber, labelled `trigger changed` |
-| A workflow file renamed with the same jobs and triggers | One entry, "renamed from `<old file>`", not a removal plus an addition |
-| A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `with`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
+| A workflow's `permissions`, `env`, `concurrency`, `defaults` or any other top-level key | A line under the heading: "Workflow-level changes: permissions, env." |
+| A workflow file renamed (`w.yml` to `w.yaml` included) with the same jobs, triggers and workflow-level keys | One entry, "renamed from `<old file>`", not a removal plus an addition |
+| A workflow file that cannot be read on either side (invalid YAML, over a cap, ...) | Never shown as removed or new: "could not be read" with the reason in the Markdown and on stderr; a file that is identical on both sides is not reported |
+| A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `inputs`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
 
-Formatting and comments are not changes. Steps are paired between the two versions by identical
-content, `id`, `name`, action without its version, then by position among what is left (only between
-steps of the same kind), so a version bump is a change and not a removal plus an addition. Workflow-level
-settings other than `on` do not count as changes.
+Formatting and comments are not changes. Values are compared as JSON text, so `true` and `1` differ.
+Steps are paired between the two versions by identical content first (in order: the common start and
+end, then the longest common run, then a greedy pairing past a size cap), then by `id`, `name`, action
+without its version, and last by position among what is left (only between steps of the same kind), so
+a version bump is a change and not a removal plus an addition, and removing the first of two identical
+steps removes the first. A version label shortens only a 40-character commit SHA; when the two texts
+would read the same it says just `version`.
 
 Each diagram starts with the trigger, then one node per job in `needs` order: the name in bold, what it
-does (the called workflow file, the action of a single-step job, or the step count) and the change.
-An edge into a job that needs several others is drawn only from those the others do not already imply (A, B, B needs A: only B), and carries a label only when its target has an `if`: `if released == 'true'` (the `needs.<job>.outputs.` prefix is dropped), on the first incoming edge only. A state is always written in words as well
-as drawn: green stroke for new, amber for changed, red dashed for removed; only strokes are set, so
-the colours read in GitHub's light and dark themes.
+does (the called workflow file, the action of a single-step job, or the step count) and the change. A
+`needs` that names no job of the file is written `needs unknown job` on that job. An edge into a job
+that needs several others is drawn only from those the others do not already imply (A, B, B needs A:
+only B), and carries a label only when its target has an `if`: `if released == 'true'` (the
+`needs.<job>.outputs.` and `github.event.` prefixes are dropped, the markers only when the text is one
+single expression, 60 characters at most), on the first incoming edge only. A state is always written
+in words as well as drawn: green stroke for new, amber for changed, red dashed for removed; only strokes
+are set, so the colours read in GitHub's light and dark themes.
 
-Limits: at most 5 workflows are drawn, the rest are listed by name in a `<details>`; a diagram over
-Mermaid's 50,000 characters or 500 edges becomes a list of its changed jobs; the whole output stays
-under GitHub's 65,536-character comment limit.
+Limits: at most 5 workflows are drawn, the rest are listed by name in a `<details>`; a workflow with
+more than 500 jobs, or a diagram over Mermaid's 50,000 characters or 500 edges, becomes a list of its
+changed jobs; the whole output stays under GitHub's 65,536-character comment limit.
 
 Trust model: names, conditions and refs are untrusted text. Node ids are generated (`j1`, `j2s1`), text
 only appears inside quoted labels after every character other than letters, digits, spaces and
-`.,/+=:'-` is written as a numeric entity (so no quote, bracket, tag, `%%{` directive, link, mention or
-issue reference survives), and headings use Markdown code spans. The base version is read as git
-objects with the same hardened calls as above: only regular `.yml`/`.yaml` files up to 1 MiB are
-written to a temporary folder, never checked out; symlinks, submodules and paths holding `..` or `.git`
-are skipped, and nothing from the repository is run.
+`.,/+=:'-` is written as a numeric entity, and a colon before `//` too (so no quote, bracket, tag,
+`%%{` directive, `scheme://` link, mention or issue reference survives), and headings use Markdown code
+spans. The base version is read as git objects with the same hardened calls as above: never checked out
+and never written to disk; only regular files directly inside `.github/workflows` are taken, symlinks and
+submodules are skipped, a ref that git cannot read completely (a failed read, a missing object) is a usage
+error and never an empty version, and nothing from the repository is run.
 
 ## Development
 
