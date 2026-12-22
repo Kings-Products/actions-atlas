@@ -99,6 +99,18 @@ type('tag creates'); out.marked = [...document.querySelectorAll('.cat-row[data-n
 type(''); out.cleared = visible();
 """
 
+SIDEBAR_FILTER = r"""
+const input = document.querySelector('.sb-filter input');
+const titles = () => [...document.querySelectorAll('.sb-title:not([hidden])')].map((t) => t.firstChild.textContent.trim());
+const type = (value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+out.all = titles();
+type('busy'); out.repositoryOnly = titles();
+type('untag'); out.actionsOnly = titles();
+type('nothing-like-this'); out.none = titles();
+out.emptyShown = !document.querySelector('.sb-empty').hidden;
+type(''); out.cleared = titles();
+"""
+
 THEME = r"""
 const button = document.querySelector('[data-theme-toggle]');
 const before = document.documentElement.getAttribute('data-theme');
@@ -497,6 +509,16 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertEqual(result["terminals"], 1)
         self.assertIn("May be kept in the run", result["termPop"])
+
+    def test_the_sidebar_filter_hides_the_titles_left_without_a_match(self):
+        result = self.run_script("workflows/busy.html", SIDEBAR_FILTER)
+
+        self.assertEqual(result["all"], ["Actions", "Shared workflows", "Repository workflows"])
+        self.assertEqual(result["repositoryOnly"], ["Repository workflows"])
+        self.assertEqual(result["actionsOnly"], ["Actions"])
+        self.assertEqual(result["none"], [])
+        self.assertTrue(result["emptyShown"])
+        self.assertEqual(result["cleared"], result["all"])
 
     def test_the_sidebar_brings_the_current_page_into_view_when_the_scroll_is_lost(self):
         result = self.run_script(

@@ -78,8 +78,7 @@ def _actions_section(ctx: SiteContext, links: PageLinks) -> CatalogSection:
 
 def _workflows_section(ctx: SiteContext, links: PageLinks, group: WorkflowGroup) -> CatalogSection:
     rows = tuple(_workflow_row(ctx, links, key) for key in group.keys)
-    section_id = f"c-{group.title.lower().replace(' ', '-')}"
-    return CatalogSection(section_id, group.title, (CatalogGroup("", rows),), len(rows))
+    return CatalogSection(group.id, group.title, (CatalogGroup("", rows),), len(rows))
 
 
 def _summary(ctx: SiteContext) -> str:

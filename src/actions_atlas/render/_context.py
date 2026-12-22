@@ -46,6 +46,8 @@ class Uses:
 class WorkflowGroup:
     """Workflows listed together under one title, in name order."""
 
+    id: str
+    """Anchor of the group in the catalog."""
     title: str
     noun: str
     """What one workflow of the group is called."""
@@ -163,10 +165,10 @@ def _group_workflows(model: Model) -> tuple[WorkflowGroup, ...]:
         for scope in (WorkflowScope.SHARED, WorkflowScope.REPOSITORY)
     )
     if not shared:
-        return (WorkflowGroup("Workflows", "Workflow", own),) if own else ()
+        return (WorkflowGroup("c-workflows", "Workflows", "Workflow", own),) if own else ()
     groups = (
-        WorkflowGroup("Shared workflows", "Shared workflow", shared),
-        WorkflowGroup("Repository workflows", "Repository workflow", own),
+        WorkflowGroup("c-shared-workflows", "Shared workflows", "Shared workflow", shared),
+        WorkflowGroup("c-repository-workflows", "Repository workflows", "Repository workflow", own),
     )
     return tuple(group for group in groups if group.keys)
 

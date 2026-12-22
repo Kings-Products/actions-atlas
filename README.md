@@ -266,8 +266,9 @@ repository itself, in the sidebar and in the catalog:
 | Marked with `# atlas: repository` | Repository workflows, even with `workflow_call` | No |
 
 The mark is for a workflow that is callable only so that the repository's own workflows can share it.
-It goes on a line of its own, before the first key or right after `name:`, and never shows in the
-description:
+It is written exactly like this, alone on an unindented line, before the first key or right after a
+one-line `name:`. It never shows in the description; a mark with other text on its line is not
+recognised and does show there:
 
 ```yaml
 # atlas: repository

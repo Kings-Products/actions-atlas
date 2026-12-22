@@ -272,6 +272,12 @@ class RepositoryMarkTests(unittest.TestCase):
 
         self.assertEqual(comment(text), "Runs the checks.")
 
+    def test_the_mark_is_found_inside_a_paragraph_and_with_windows_line_ends(self):
+        text = "# Runs the\r\n# atlas: repository\r\n# checks.\r\non: push\r\n"
+
+        self.assertTrue(is_marked_repository(text))
+        self.assertEqual(leading_comment(text), "Runs the checks.")
+
 
 if __name__ == "__main__":
     unittest.main()
