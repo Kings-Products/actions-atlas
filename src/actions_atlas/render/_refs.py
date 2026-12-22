@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import posixpath
 
+from .._references import Reference
+from ..model import RefKind
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import ROOT_ACTION_KEY
@@ -21,16 +23,15 @@ def _workflow_row(links: PageLinks, key: str) -> RefRow:
     return RefRow(WORKFLOW_LABEL, key, links.workflow(key))
 
 
-def used_by(ctx: SiteContext, links: PageLinks, kind: str, key: str) -> RefList | None:
+def used_by(ctx: SiteContext, links: PageLinks, kind: RefKind, key: str) -> RefList | None:
     """The actions and workflows of this repository that use the given one."""
-    users = ctx.model.used_by.get(f"{kind}:{key}", [])
+    users = ctx.model.used_by.get(str(Reference(kind, key)), [])
     rows = []
-    for user in users:
-        user_kind, _, user_key = user.partition(":")
+    for user in map(Reference.parse, users):
         rows.append(
-            _action_row(links, user_key)
-            if user_kind == "action"
-            else _workflow_row(links, user_key)
+            _action_row(links, user.key)
+            if user.kind is RefKind.ACTION
+            else _workflow_row(links, user.key)
         )
     return RefList(tuple(rows)) if rows else None
 

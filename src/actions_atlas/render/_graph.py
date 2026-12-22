@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from markupsafe import Markup, escape
 
-from ..model import Handoff, HandoffKind, Handoffs
+from ..model import Handoff, HandoffKind, Handoffs, RunnerOs
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
@@ -204,6 +205,7 @@ def _job_card(
     page_id: str,
     job_id: str,
     jobs: dict[str, Any],
+    job_os: Mapping[str, RunnerOs],
     depth: dict[str, int],
     open_: bool,
     handoffs: Handoffs,
@@ -214,7 +216,7 @@ def _job_card(
     calls = None
     steps: tuple[JobStep, ...] = ()
     if "uses" in job:
-        runner = job_runner(ctx, links, job)
+        runner = job_runner(ctx, links, job, job_os[job_id])
         calls = Link(runner.label, runner.href or "") if runner and runner.href else None
     else:
         steps = tuple(
@@ -225,8 +227,8 @@ def _job_card(
         column=depth[job_id],
         needs=tuple(needs),
         drawn_needs=tuple(n for n in needs if depth[n] < depth[job_id]),
-        os_class=os_class(job),
-        runner=job_runner(ctx, links, job),
+        os_class=os_class(job, job_os[job_id]),
+        runner=job_runner(ctx, links, job, job_os[job_id]),
         marks=_marks(job),
         steps=steps,
         calls=calls,
@@ -244,9 +246,11 @@ def _terminals(side: str, items: list[Handoff]) -> tuple[Terminal, ...]:
     )
 
 
-def _legend(jobs: dict[str, Any], handoffs: Handoffs, needs_drawn: bool) -> tuple[LegendItem, ...]:
+def _legend(
+    jobs: dict[str, Any], job_os: Mapping[str, RunnerOs], handoffs: Handoffs, needs_drawn: bool
+) -> tuple[LegendItem, ...]:
     items = []
-    classes = {os_class(mapping(j)) for j in jobs.values()}
+    classes = {os_class(mapping(j), job_os[job_id]) for job_id, j in jobs.items()}
     for css, label, icon in _OS_LEGEND:
         if css in classes:
             items.append(LegendItem("swatch", label, icon=icon, os_class=css))
@@ -319,7 +323,8 @@ def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: s
     depth = column_depths(jobs)
     column_count = max(depth.values()) + 1
     cards = [
-        _job_card(ctx, links, page_id, job_id, jobs, depth, single, handoffs) for job_id in jobs
+        _job_card(ctx, links, page_id, job_id, jobs, workflow.job_os, depth, single, handoffs)
+        for job_id in jobs
     ]
 
     columns: list[GraphColumn] = []
@@ -340,7 +345,7 @@ def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: s
         1 for t in entries if depth[t.job] > 0
     )
     return GraphBody(
-        legend=_legend(jobs, handoffs, bool(drawn)),
+        legend=_legend(jobs, workflow.job_os, handoffs, bool(drawn)),
         columns=tuple(columns),
         columns_css=" ".join(widths),
         job_width=job_width(jobs),

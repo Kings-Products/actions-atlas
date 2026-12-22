@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
+from ..model import RunnerOs
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
@@ -53,9 +55,11 @@ def _environment_name(environment: Any) -> str:
     )
 
 
-def _job_facts(ctx: SiteContext, links: PageLinks, job: dict[str, Any]) -> tuple[JobFact, ...]:
+def _job_facts(
+    ctx: SiteContext, links: PageLinks, job: dict[str, Any], system: RunnerOs
+) -> tuple[JobFact, ...]:
     facts = []
-    runner = job_runner(ctx, links, job)
+    runner = job_runner(ctx, links, job, system)
     if runner:
         facts.append(JobFact("Calls" if "uses" in job else "Runs on", _RUNNER, runner=runner))
     needs = ", ".join(map(str, as_list(job.get("needs"))))
@@ -91,11 +95,21 @@ def _job_facts(ctx: SiteContext, links: PageLinks, job: dict[str, Any]) -> tuple
     return tuple(facts)
 
 
-def jobs_body(ctx: SiteContext, links: PageLinks, page_id: str, jobs: dict[str, Any]) -> JobsBody:
+def jobs_body(
+    ctx: SiteContext,
+    links: PageLinks,
+    page_id: str,
+    jobs: dict[str, Any],
+    job_os: Mapping[str, RunnerOs],
+) -> JobsBody:
     """One block of facts per job."""
     return JobsBody(
         tuple(
-            JobInfo(job_id, dom_id(page_id, "job", job_id), _job_facts(ctx, links, mapping(job)))
+            JobInfo(
+                job_id,
+                dom_id(page_id, "job", job_id),
+                _job_facts(ctx, links, mapping(job), job_os[job_id]),
+            )
             for job_id, job in jobs.items()
         )
     )

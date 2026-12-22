@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from ..model import RunnerOs as Os
@@ -34,15 +35,16 @@ def runs_on_text(job: dict[str, Any]) -> str | None:
     return ", ".join(map(str, as_list(declared)))
 
 
-def os_class(job: dict[str, Any]) -> str:
+def os_class(job: dict[str, Any], system: Os) -> str:
     """CSS suffix of a job card: its system, `call`, `expr`, `none` or `unknown`."""
     if "uses" in job:
         return OS_CLASS_CALL
-    system = job.get("os", Os.NONE)
     return OS_CLASS_EXPRESSION if system == Os.EXPRESSION else str(system)
 
 
-def job_runner(ctx: SiteContext, links: PageLinks, job: dict[str, Any]) -> Runner | None:
+def job_runner(
+    ctx: SiteContext, links: PageLinks, job: dict[str, Any], system: Os
+) -> Runner | None:
     """The runner line of a job: the reusable workflow it calls, or the machine it runs on."""
     if "uses" in job:
         target = ctx.resolve_uses(job["uses"])
@@ -53,19 +55,18 @@ def job_runner(ctx: SiteContext, links: PageLinks, job: dict[str, Any]) -> Runne
     label = runs_on_text(job)
     if label is None:
         return None
-    system = job.get("os", Os.NONE)
     name = _OS_LABEL.get(system, "Expression" if system == Os.EXPRESSION else "Runner")
     return Runner(label, f"{name}: {label}", _OS_ICON.get(system))
 
 
-def runner_icons(jobs: dict[str, Any]) -> tuple[RunnerIcon, ...]:
+def runner_icons(jobs: dict[str, Any], job_os: Mapping[str, Os]) -> tuple[RunnerIcon, ...]:
     """One icon per operating system the jobs run on, in a fixed order."""
     labels: dict[Os, set[str]] = {}
-    for job in map(mapping, jobs.values()):
-        system = job.get("os")
-        text = runs_on_text(job)
+    for job_id, job in jobs.items():
+        system = job_os[job_id]
+        text = runs_on_text(mapping(job))
         if system in _LISTED_OS and text:
-            labels.setdefault(Os(system), set()).add(text)
+            labels.setdefault(system, set()).add(text)
     return tuple(
         RunnerIcon(
             str(system),

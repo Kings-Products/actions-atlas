@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..model import ActionType
+from ..model import ActionType, RefKind
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import ROOT_ACTION_KEY, split_key
@@ -134,7 +134,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
     run_section = _run_section(ctx, links, key)
     if run_section:
         sections.append(run_section)
-    users = used_by(ctx, links, "action", key)
+    users = used_by(ctx, links, RefKind.ACTION, key)
     if users:
         sections.append(Section(f"{PAGE_ID}-used", "Used by", "refs", users, len(users.rows)))
     related = see_also_action(ctx, links, key)

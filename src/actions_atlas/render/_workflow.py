@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..model import RefKind
 from ._context import SiteContext
 from ._graph import graph_body
 from ._jobs import jobs_body, permissions_text
@@ -32,7 +33,7 @@ def _header(ctx: SiteContext, links: PageLinks, key: str) -> Header:
         meta.append(MetaItem("Trigger", text=", ".join(workflow.triggers)))
     if workflow.jobs:
         meta.append(MetaItem("Jobs", text=str(len(workflow.jobs))))
-        icons = runner_icons(workflow.jobs)
+        icons = runner_icons(workflow.jobs, workflow.job_os)
         if icons:
             meta.append(MetaItem("Runners", runners=icons))
     url = ctx.source_url(workflow.source)
@@ -137,7 +138,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
                 f"{PAGE_ID}-jobs",
                 "Jobs",
                 "jobs",
-                jobs_body(ctx, links, PAGE_ID, workflow.jobs),
+                jobs_body(ctx, links, PAGE_ID, workflow.jobs, workflow.job_os),
                 len(workflow.jobs),
                 "What the graph does not show: runner, permissions, matrix, condition and the "
                 "values passed on. Steps live in the graph.",
@@ -147,7 +148,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
     permissions = _permissions_section(workflow)
     if permissions:
         sections.append(permissions)
-    users = used_by(ctx, links, "workflow", key)
+    users = used_by(ctx, links, RefKind.WORKFLOW, key)
     if users:
         sections.append(Section(f"{PAGE_ID}-used", "Used by", "refs", users, len(users.rows)))
     related = see_also_workflow(ctx, links, key)
