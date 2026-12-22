@@ -552,8 +552,7 @@ class StepDiffTests(unittest.TestCase):
         self.assertTrue(result)
 
 
-
-class DigestTests(unittest.TestCase):
+class RepeatedTextTests(unittest.TestCase):
     def test_a_long_text_repeated_by_an_alias_is_hashed_once(self):
         text = "x" * 1000
 
