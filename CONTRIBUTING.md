@@ -14,7 +14,7 @@ A security problem never goes in an issue: see [SECURITY.md](./SECURITY.md).
 
 ## Set up
 
-Python 3.11 or newer and git. Clone your fork instead when you are not a maintainer.
+Python 3.11 or newer and git. If you are not a maintainer, clone your fork instead of the address below.
 
 ```bash
 git clone https://github.com/Kings-Products/actions-atlas
