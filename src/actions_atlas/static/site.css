@@ -415,6 +415,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .flow li .icon { --icon-size: 13px; color: var(--text-2); }
 .flow .who, .flow .via { width: 100%; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--text-3); overflow-wrap: anywhere; }
 .flow .mono { overflow-wrap: anywhere; }
+.flow li { overflow-wrap: anywhere; }
 
 /* ---------- 13. Embed mode: the host page provides navigation ---------- */
 .site-embed { display: block; max-width: none; min-height: 0; border-inline: 0; }

@@ -311,6 +311,11 @@ class BrowserSmokeTests(unittest.TestCase):
             f"name: narrow\non:\n  workflow_call:\n    inputs:\n      u: {{description: 'see {url}'}}\n"
             f"  workflow_dispatch:\n  pull_request_target:\njobs:\n  a: {{runs-on: ubuntu-latest, steps: []}}\n"
         )
+        name = "${{ steps.s.outputs." + "z" * 150 + " }}"
+        files[".github/workflows/flowlong.yml"] = (
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n"
+            f'      - {{uses: actions/download-artifact@v4, with: {{name: "{name}", run-id: "${{{{ steps.s.outputs.prev }}}}", github-token: "${{{{ github.token }}}}"}}}}\n'
+        )
         events = [
             "pull_request_target",
             "workflow_dispatch",
@@ -377,8 +382,9 @@ class BrowserSmokeTests(unittest.TestCase):
             "actions/narrow.html",
             "workflows/narrow.html",
             "workflows/triggers.html",
+            "workflows/flowlong.html",
         )
-        for width in (390, 800, 900):
+        for width in (320, 390, 800, 900):
             for page in pages:
                 with self.subTest(page=page, width=width):
                     result = self.run_script(page, NARROW.replace("__WIDTH__", str(width)))
