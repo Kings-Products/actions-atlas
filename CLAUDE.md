@@ -8,17 +8,40 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 
 | Module | Role |
 |---|---|
+| `__init__.py` | The public API (`__all__`): `read_repository`, the model types and enums, `ConfigError` |
 | `cli.py` | Argument parsing only |
 | `reader.py` | `read_repository`: runs the steps below and returns a `Model` |
-| `discovery.py` | Finds and parses action and workflow files; `skipped` reasons; runner `os` |
-| `references.py` | Resolves `uses` to local actions and workflows; `used_by` |
-| `handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
-| `rules.py` | Declarative rule table and the `actions-atlas.yml` config |
-| `gitinfo.py` | `version`, `ref` and the repository name from git |
-| `model.py` | The dataclasses behind the JSON |
+| `model.py` | Dataclasses and `StrEnum`s behind the JSON; `YamlMapping` marks raw YAML kept as written |
+| `_discovery.py` | Finds and parses action and workflow files; `skipped` reasons; runner `os` |
+| `_yaml.py` | YAML loading (`ParseError`) and conversion to JSON-safe values |
+| `_comments.py` | The description a workflow author wrote as a leading `#` comment |
+| `_references.py` | Resolves `uses` to local actions and workflows; `used_by` |
+| `_handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
+| `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
+| `_gitinfo.py` | `version`, `ref` and the repository name from git |
+
+A leading underscore marks a module that is not public API. Tests mirror `src/`: `tests/test_<module>.py`
+(without the underscore) covers `src/actions_atlas/[_]<module>.py`.
 
 Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
 Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.
+
+## Code standards
+
+- Docstrings: Google style, English, on every public module, class, function and method (one-line
+  summary; a discussion only when it adds a why; `Args:`/`Returns:`/`Raises:` when the signature does
+  not say it). `ruff` rule group `D` enforces it outside `tests/`.
+- A docstring or comment must make sense to someone who opens only that file. Comments only for a
+  non-obvious why.
+- Closed sets are `enum.StrEnum`s in `model.py`, never string literals; values equal the JSON text.
+- Shapes we own are `@dataclass`es (frozen/slots where it fits) with `to_dict()`; raw YAML passed
+  through untouched stays in plain mappings typed `YamlMapping`.
+- Imports are relative inside the package. Modules that are not public API start with `_`; the public
+  API is exported in `__init__.py` with `__all__`.
+- One job per function, named by purpose, with type hints everywhere, `pathlib` for paths and explicit
+  named parameters (no `**kwargs` bags). Split a function that mixes parsing, decision and assembly.
+- Tests mirror `src/` (one module per source module), names state the behaviour, bodies run Given /
+  When / Then separated by blank lines, one behaviour per test.
 
 ## Commands
 
