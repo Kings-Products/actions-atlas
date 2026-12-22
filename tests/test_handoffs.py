@@ -1,7 +1,8 @@
+import textwrap
 import unittest
 
 from actions_atlas import ConfigError, Edge, Handoff, HandoffKind
-from actions_atlas._handoffs import input_context, iter_strings, resolve_inputs, to_str
+from actions_atlas._handoffs import _needs, input_context, iter_strings, resolve_inputs, to_str
 from helpers import RepoCase, action
 
 UPLOAD = "      - uses: actions/upload-artifact@v4\n        with:\n          name: {name}\n"
@@ -263,7 +264,9 @@ class ExpressionNameTests(RepoCase):
             )
         )
 
-        self.assertEqual(w.handoffs.edges, [Edge("build", "deploy", ("bin-${{ matrix.os }}",), ())])
+        self.assertEqual(
+            w.handoffs.edges, [Edge("build", "deploy", ("bin-${{ matrix.os }}",), (), True)]
+        )
 
     def test_an_upload_name_with_an_expression_that_a_download_can_match_is_no_exit(self):
         w = self.workflow(
@@ -297,7 +300,7 @@ class ExpressionNameTests(RepoCase):
             )
         )
 
-        self.assertEqual(w.handoffs.edges, [Edge("build", "deploy", ("bin-linux",), ())])
+        self.assertEqual(w.handoffs.edges, [Edge("build", "deploy", ("bin-linux",), (), True)])
 
     def test_expressions_on_both_sides_match_when_their_literal_parts_can_agree(self):
         w = self.workflow(
@@ -352,7 +355,7 @@ class ExitTests(RepoCase):
                     "        with:\n          name: report\n",
                 ),
                 job("b", UPLOAD.format(name="bin")),
-                job("c", DOWNLOAD.format(name="bin")),
+                job("c", DOWNLOAD.format(name="bin"), head="    needs: b\n"),
             )
         )
 
@@ -780,6 +783,513 @@ class EntryAndConfigTests(RepoCase):
         w = self.read(files).workflows["w"]
 
         self.assertEqual((w.handoffs.exits, w.handoffs.entries), ([], []))
+
+
+def download(**inputs: str) -> str:
+    lines = "".join(f"          {key}: {value}\n" for key, value in inputs.items())
+    return f"      - uses: actions/download-artifact@v4\n        with:\n{lines}"
+
+
+def entry_names(handoffs) -> list[tuple[str, str]]:
+    return [(row.job, row.name) for row in handoffs.entries]
+
+
+class JobOrderTests(RepoCase):
+    def test_an_upload_in_a_job_that_runs_in_parallel_with_the_download_stays_an_exit(self):
+        w = self.workflow(
+            wf(job("a", UPLOAD.format(name="dist")), job("b", DOWNLOAD.format(name="dist")))
+        )
+
+        self.assertEqual([row.name for row in w.handoffs.exits], ["dist"])
+
+    def test_a_download_in_a_parallel_job_makes_no_edge(self):
+        w = self.workflow(
+            wf(job("a", UPLOAD.format(name="dist")), job("b", DOWNLOAD.format(name="dist")))
+        )
+
+        self.assertEqual(w.handoffs.edges, [])
+
+    def test_a_download_in_a_later_step_of_the_same_job_takes_the_upload(self):
+        w = self.workflow(wf(job("a", UPLOAD.format(name="dist") + DOWNLOAD.format(name="dist"))))
+
+        self.assertEqual((w.handoffs.exits, w.handoffs.edges), ([], []))
+
+    def test_a_download_in_an_earlier_step_of_the_same_job_takes_nothing(self):
+        w = self.workflow(wf(job("a", DOWNLOAD.format(name="dist") + UPLOAD.format(name="dist"))))
+
+        self.assertEqual([row.name for row in w.handoffs.exits], ["dist"])
+
+    def test_the_same_download_before_and_after_an_upload_still_takes_it(self):
+        steps = DOWNLOAD.format(name="d") + UPLOAD.format(name="d") + DOWNLOAD.format(name="d")
+        w = self.workflow(wf(job("a", steps)))
+
+        self.assertEqual(w.handoffs.exits, [])
+
+    def test_a_composite_that_downloads_before_it_uploads_takes_nothing(self):
+        steps = DOWNLOAD.format(name="d") + UPLOAD.format(name="d")
+        model = self.read(
+            {
+                "actions/x/action.yml": action(steps=textwrap.dedent(steps).replace("      ", "")),
+                ".github/workflows/w.yml": wf(job("a", "      - uses: ./actions/x\n")),
+            }
+        )
+
+        self.assertEqual([row.name for row in model.workflows["w"].handoffs.exits], ["d"])
+
+    def test_a_download_in_a_called_workflow_does_not_take_what_a_parallel_job_of_it_uploads(self):
+        model = self.read(
+            {
+                ".github/workflows/r.yml": "on: workflow_call\njobs:\n"
+                + job("up", UPLOAD.format(name="d"))
+                + job("down", DOWNLOAD.format(name="d")),
+                ".github/workflows/w.yml": wf("  call:\n    uses: ./.github/workflows/r.yml\n"),
+            }
+        )
+
+        exits = model.workflows["w"].handoffs.exits
+        self.assertEqual([(row.job, row.name) for row in exits], [("call", "d")])
+
+
+class OtherRunTests(RepoCase):
+    def read_job(self, download_step: str, repository: str | None = None):
+        w = self.read(
+            {
+                ".github/workflows/w.yml": wf(
+                    job("build", UPLOAD.format(name="dist")),
+                    job("use", download_step, head="    needs: build\n"),
+                )
+            },
+            repository=repository,
+        ).workflows["w"]
+        return w.handoffs
+
+    def test_a_download_with_a_run_id_and_a_token_takes_nothing_from_this_run(self):
+        handoffs = self.read_job(
+            download(
+                name="dist",
+                **{"run-id": "${{ inputs.previous }}", "github-token": "${{ github.token }}"},
+            )
+        )
+
+        self.assertEqual(([row.name for row in handoffs.exits], handoffs.edges), (["dist"], []))
+
+    def test_a_download_of_another_run_is_an_entry_from_outside(self):
+        handoffs = self.read_job(
+            download(name="dist", **{"run-id": "123", "github-token": "${{ github.token }}"})
+        )
+
+        self.assertEqual(
+            handoffs.entries, [Handoff("use", HandoffKind.RUN_ARTIFACT, "dist", "step")]
+        )
+
+    def test_an_entry_from_another_run_keeps_the_condition_of_its_step(self):
+        step = download(name="dist", **{"run-id": "123", "github-token": "t"})
+        handoffs = self.read_job(
+            step.replace("        with:", "        if: always()\n        with:")
+        )
+
+        self.assertEqual(handoffs.entries[0].condition, "always()")
+
+    def test_an_entry_from_another_run_is_named_by_pattern_then_ids_then_star(self):
+        for inputs, label in (
+            ({"pattern": "'bin-*'"}, "bin-*"),
+            ({"artifact-ids": "'7'"}, "7"),
+            ({}, "*"),
+        ):
+            with self.subTest(label):
+                handoffs = self.read_job(
+                    download(**inputs, **{"run-id": "123", "github-token": "t"})
+                )
+
+                self.assertEqual(entry_names(handoffs), [("use", label)])
+
+    def test_a_run_id_that_is_the_current_run_reads_this_run(self):
+        step = download(
+            name="dist", **{"run-id": "${{ github.run_id }}", "github-token": "${{ github.token }}"}
+        )
+
+        handoffs = self.read_job(step)
+
+        self.assertEqual(
+            (handoffs.edges, handoffs.entries), ([Edge("build", "use", ("dist",), ())], [])
+        )
+
+    def test_the_current_run_is_recognised_whatever_the_spacing_and_case(self):
+        step = download(name="dist", **{"run-id": "${{GITHUB.run_id}}", "github-token": "t"})
+
+        self.assertEqual(self.read_job(step).entries, [])
+
+    def test_a_repository_that_is_this_one_reads_this_run(self):
+        step = download(name="dist", repository="Own/Repo", **{"github-token": "t"})
+
+        self.assertEqual(self.read_job(step, repository="own/repo").entries, [])
+
+    def test_the_repository_expression_of_the_current_one_reads_this_run(self):
+        step = download(name="dist", repository="${{ github.repository }}", **{"github-token": "t"})
+
+        self.assertEqual(self.read_job(step).entries, [])
+
+    def test_another_repository_reads_another_run(self):
+        step = download(name="dist", repository="other/repo", **{"github-token": "t"})
+
+        handoffs = self.read_job(step, repository="own/repo")
+
+        self.assertEqual(entry_names(handoffs), [("use", "dist")])
+
+    def test_a_run_id_without_a_token_is_ignored_by_the_action_and_reads_this_run(self):
+        step = download(name="dist", **{"run-id": "123"})
+
+        handoffs = self.read_job(step)
+
+        self.assertEqual((len(handoffs.edges), handoffs.entries), (1, []))
+
+    def test_a_run_id_given_through_an_input_is_resolved_first(self):
+        model = self.read(
+            {
+                "actions/get/action.yml": action(
+                    steps="- uses: actions/download-artifact@v4\n  with:\n    name: dist\n"
+                    "    github-token: t\n    run-id: ${{ inputs.run }}\n",
+                    extra="inputs:\n  run:\n    default: ${{ github.run_id }}\n",
+                ),
+                ".github/workflows/w.yml": wf(job("a", "      - uses: ./actions/get\n")),
+            }
+        )
+
+        self.assertEqual(model.workflows["w"].handoffs.entries, [])
+
+
+class ArtifactIdsTests(RepoCase):
+    PRODUCER = (
+        "      - id: report\n        uses: actions/upload-artifact@v4\n        with: {name: report}\n"
+        + UPLOAD.format(name="logs")
+    )
+
+    def flow(self, ids: str, extra_jobs: str = "", producer_outputs: str | None = None):
+        outputs = (
+            producer_outputs or "    outputs:\n      rid: ${{ steps.report.outputs.artifact-id }}\n"
+        )
+        return self.workflow(
+            wf(
+                job("a", self.PRODUCER, head=outputs),
+                job("b", download(**{"artifact-ids": ids}), head="    needs: a\n"),
+            )
+            + extra_jobs
+        ).handoffs
+
+    def test_ids_read_from_a_needs_output_take_only_that_upload(self):
+        handoffs = self.flow("${{ needs.a.outputs.rid }}")
+
+        self.assertEqual(handoffs.edges, [Edge("a", "b", ("report",), ("rid",))])
+
+    def test_the_uploads_the_ids_do_not_name_stay_exits(self):
+        handoffs = self.flow("${{ needs.a.outputs.rid }}")
+
+        self.assertEqual([row.name for row in handoffs.exits], ["logs"])
+
+    def test_the_job_and_output_names_are_matched_without_regard_to_case(self):
+        handoffs = self.flow("${{ needs.A.outputs.RID }}")
+
+        self.assertEqual(handoffs.edges[0].files, ("report",))
+
+    def test_ids_that_cannot_be_followed_take_no_file(self):
+        for ids in (
+            "'123'",
+            "${{ steps.x.outputs.id }}",
+            "${{ needs.a.outputs.other }}",
+            "${{ inputs.ids }}",
+        ):
+            with self.subTest(ids):
+                handoffs = self.flow(ids)
+
+                self.assertEqual(handoffs.edges[0].files if handoffs.edges else (), ())
+                self.assertEqual(sorted(row.name for row in handoffs.exits), ["logs", "report"])
+
+    def test_an_output_that_is_not_the_id_of_an_upload_step_is_not_followed(self):
+        handoffs = self.flow(
+            "${{ needs.a.outputs.rid }}",
+            producer_outputs="    outputs:\n      rid: ${{ steps.other.outputs.artifact-id }}\n",
+        )
+
+        self.assertEqual(sorted(row.name for row in handoffs.exits), ["logs", "report"])
+
+    def test_ids_do_not_hide_the_uploads_of_unrelated_jobs(self):
+        w = self.workflow(
+            wf(
+                job(
+                    "a",
+                    self.PRODUCER,
+                    head="    outputs:\n      rid: ${{ steps.report.outputs.artifact-id }}\n",
+                ),
+                job("c", UPLOAD.format(name="elsewhere")),
+                job(
+                    "b",
+                    download(**{"artifact-ids": "${{ needs.a.outputs.rid }}"}),
+                    head="    needs: [a, c]\n",
+                ),
+            )
+        )
+
+        self.assertEqual(sorted(row.name for row in w.handoffs.exits), ["elsewhere", "logs"])
+
+
+class MergeTests(RepoCase):
+    MERGE = "      - uses: actions/upload-artifact/merge@v4\n"
+
+    def test_a_merge_takes_every_artifact_by_default_and_uploads_merged_artifacts(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="x")),
+                job("m", self.MERGE, head="    needs: a\n"),
+                job("z", DOWNLOAD.format(name="merged-artifacts"), head="    needs: m\n"),
+            )
+        )
+
+        self.assertEqual(
+            (w.handoffs.edges, w.handoffs.exits),
+            ([Edge("a", "m", ("x",), ()), Edge("m", "z", ("merged-artifacts",), ())], []),
+        )
+
+    def test_a_merge_takes_the_artifacts_that_match_its_pattern_into_its_name(self):
+        merge = self.MERGE + "        with:\n          pattern: 'part-*'\n          name: all\n"
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="part-1") + UPLOAD.format(name="other")),
+                job("m", merge, head="    needs: a\n"),
+            )
+        )
+
+        self.assertEqual(
+            (w.handoffs.edges, [row.name for row in w.handoffs.exits]),
+            ([Edge("a", "m", ("part-1",), ())], ["other", "all"]),
+        )
+
+    def test_a_merge_does_not_take_its_own_result(self):
+        w = self.workflow(wf(job("m", self.MERGE)))
+
+        self.assertEqual([row.name for row in w.handoffs.exits], ["merged-artifacts"])
+
+    def test_a_merge_in_a_composite_action_counts_for_the_calling_job(self):
+        model = self.read(
+            {
+                "actions/m/action.yml": action(steps="- uses: actions/upload-artifact/merge@v4\n"),
+                ".github/workflows/w.yml": wf(
+                    job("a", UPLOAD.format(name="x")),
+                    job("m", "      - uses: ./actions/m\n", head="    needs: a\n"),
+                ),
+            }
+        )
+
+        self.assertEqual(model.workflows["w"].handoffs.edges, [Edge("a", "m", ("x",), ())])
+
+
+class UncertainTests(RepoCase):
+    def test_a_file_matched_through_an_expression_makes_an_uncertain_edge(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="bin-${{ matrix.os }}")),
+                job("b", DOWNLOAD.format(name="bin-linux"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertTrue(w.handoffs.edges[0].uncertain)
+
+    def test_a_file_matched_by_its_literal_name_makes_a_certain_edge(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="bin")),
+                job("b", DOWNLOAD.format(name="bin"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertFalse(w.handoffs.edges[0].uncertain)
+
+    def test_a_glob_pattern_over_literal_names_is_certain(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="bin-linux")),
+                job("b", download(pattern="'bin-*'"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertFalse(w.handoffs.edges[0].uncertain)
+
+    def test_an_expression_name_taken_by_a_download_of_everything_is_certain(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="bin-${{ matrix.os }}")),
+                job("b", "      - uses: actions/download-artifact@v4\n", head="    needs: a\n"),
+            )
+        )
+
+        self.assertFalse(w.handoffs.edges[0].uncertain)
+
+    def test_an_edge_is_certain_when_one_download_takes_the_file_without_a_guess(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="bin-${{ matrix.os }}")),
+                job(
+                    "b",
+                    DOWNLOAD.format(name="bin-linux")
+                    + "      - uses: actions/download-artifact@v4\n",
+                    head="    needs: a\n",
+                ),
+            )
+        )
+
+        self.assertFalse(w.handoffs.edges[0].uncertain)
+
+    def test_an_exit_whose_name_holds_an_expression_is_uncertain(self):
+        w = self.workflow(wf(job("a", UPLOAD.format(name="bin-${{ matrix.os }}"))))
+
+        self.assertTrue(w.handoffs.exits[0].uncertain)
+
+    def test_an_exit_with_a_literal_name_is_certain(self):
+        w = self.workflow(wf(job("a", UPLOAD.format(name="bin"))))
+
+        self.assertFalse(w.handoffs.exits[0].uncertain)
+
+    def test_a_name_that_is_only_an_expression_is_not_taken_by_a_literal_download(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="${{ matrix.name }}")),
+                job("b", DOWNLOAD.format(name="report"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertEqual(
+            (w.handoffs.edges, [row.name for row in w.handoffs.exits]),
+            ([], ["${{ matrix.name }}"]),
+        )
+
+    def test_a_name_that_is_only_an_expression_is_taken_by_the_same_expression(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="${{ matrix.name }}")),
+                job("b", DOWNLOAD.format(name="${{matrix.name}}"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertEqual(w.handoffs.exits, [])
+
+    def test_a_name_that_is_only_an_expression_is_taken_by_a_pattern_and_by_a_download_of_everything(
+        self,
+    ):
+        for step in (download(pattern="'*'"), "      - uses: actions/download-artifact@v4\n"):
+            with self.subTest(step):
+                w = self.workflow(
+                    wf(
+                        job("a", UPLOAD.format(name="${{ matrix.name }}")),
+                        job("b", step, head="    needs: a\n"),
+                    )
+                )
+
+                self.assertEqual(w.handoffs.exits, [])
+
+    def test_a_download_name_that_is_only_an_expression_does_not_take_every_upload(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="report")),
+                job("b", DOWNLOAD.format(name="${{ inputs.which }}"), head="    needs: a\n"),
+            )
+        )
+
+        self.assertEqual([row.name for row in w.handoffs.exits], ["report"])
+
+
+class CaseInsensitiveNamesTests(RepoCase):
+    def test_outputs_are_read_whatever_the_case_of_the_job_and_the_output(self):
+        w = self.workflow(
+            wf(
+                job("Build", "", head="    outputs:\n      Version: x\n"),
+                job(
+                    "use",
+                    "      - run: echo ${{ needs.BUILD.outputs.VERSION }}\n",
+                    head="    needs: Build\n",
+                ),
+            )
+        )
+
+        self.assertEqual(w.handoffs.edges, [Edge("Build", "use", (), ("Version",))])
+
+    def test_the_bracket_form_is_matched_without_regard_to_case_too(self):
+        w = self.workflow(
+            wf(
+                job("build", "", head="    outputs:\n      v: x\n"),
+                job(
+                    "use",
+                    "      - run: echo ${{ needs['BUILD'].outputs['V'] }}\n",
+                    head="    needs: build\n",
+                ),
+            )
+        )
+
+        self.assertEqual(w.handoffs.edges[0].values, ("v",))
+
+    def test_an_output_written_two_ways_is_listed_once(self):
+        text = "      - run: echo ${{ needs.a.outputs.v }} ${{ needs.a.outputs.V }}\n"
+        w = self.workflow(wf(job("a"), job("b", text, head="    needs: a\n")))
+
+        self.assertEqual(w.handoffs.edges[0].values, ("v",))
+
+    def test_needs_names_a_job_whatever_its_case(self):
+        w = self.workflow(
+            wf(
+                job("build", UPLOAD.format(name="bin")),
+                job("use", DOWNLOAD.format(name="bin"), head="    needs: [BUILD]\n"),
+            )
+        )
+
+        self.assertEqual(w.handoffs.edges, [Edge("build", "use", ("bin",), ())])
+
+    def test_inputs_are_resolved_in_the_bracket_form_and_whatever_the_case(self):
+        for spelling in ("${{ inputs['n'] }}", "${{ Inputs.N }}", "${{ inputs[ 'N' ] }}"):
+            with self.subTest(spelling):
+                model = self.read(
+                    {
+                        "actions/up/action.yml": action(
+                            steps=f'- uses: actions/upload-artifact@v4\n  with: {{name: "{spelling}"}}\n',
+                            extra="inputs:\n  n: {}\n",
+                        ),
+                        ".github/workflows/w.yml": wf(
+                            job("a", "      - uses: ./actions/up\n        with: {n: dist}\n")
+                        ),
+                    }
+                )
+
+                self.assertEqual(
+                    [row.name for row in model.workflows["w"].handoffs.exits], ["dist"]
+                )
+
+
+class NeedsListTests(unittest.TestCase):
+    def test_the_needs_of_a_job_are_sorted_and_listed_once(self):
+        self.assertEqual(_needs({"needs": ["b", "a", "b"]}), ["a", "b"])
+
+    def test_a_single_need_is_a_list_of_one(self):
+        self.assertEqual(_needs({"needs": "a"}), ["a"])
+
+    def test_no_needs_is_an_empty_list(self):
+        self.assertEqual(_needs({}), [])
+
+
+class RuleInputTests(RepoCase):
+    def exits(self, given: str) -> list[Handoff]:
+        model = self.read(
+            {
+                "actions/rel/action.yml": action(
+                    steps="- uses: softprops/action-gh-release@v2\n  with:\n    files: ${{ inputs.f }}\n",
+                    extra="inputs:\n  f:\n    default: ''\n",
+                ),
+                ".github/workflows/w.yml": wf(job("a", f"      - uses: ./actions/rel\n{given}")),
+            }
+        )
+        return model.workflows["w"].handoffs.exits
+
+    def test_a_rule_input_that_resolves_to_nothing_does_not_match(self):
+        self.assertEqual(self.exits(""), [])
+
+    def test_a_rule_input_that_resolves_to_a_value_matches(self):
+        self.assertEqual(len(self.exits("        with: {f: dist.zip}\n")), 1)
 
 
 if __name__ == "__main__":

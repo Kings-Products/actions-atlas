@@ -58,7 +58,7 @@ def _attach_handoffs(
     """
     while True:
         resolver = Resolver(repository, _action_dirs(actions), set(workflows))
-        engine = Engine(actions, workflows, resolver, rules)
+        engine = Engine(actions, workflows, resolver, rules, repository)
         try:
             for key, workflow in workflows.items():
                 workflow.handoffs = engine.handoffs(key)

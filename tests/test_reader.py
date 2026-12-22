@@ -119,7 +119,15 @@ class FullFixtureTests(unittest.TestCase):
 
         self.assertEqual(
             exits,
-            [Handoff("inner", "run-artifact", "${{ inputs.label }}", "workflow reusable")],
+            [
+                Handoff(
+                    "inner",
+                    "run-artifact",
+                    "${{ inputs.label }}",
+                    "workflow reusable",
+                    uncertain=True,
+                )
+            ],
         )
 
     def test_a_reusable_workflow_keeps_its_inputs_unresolved(self):

@@ -87,7 +87,7 @@ goes to `skipped`. The keys do not depend on the order files are found in.
 | `actions.<key>` | `name`, `description`, `inputs`, `outputs`, `runs`, `type` (`composite`, `docker`, `node`, `unknown`), `using` (`runs.using`, trimmed; `runs` keeps it as written), `source` |
 | `workflows.<key>` | `name`, `on` (raw), `triggers`, `reusable`, `os`, `permissions`, `concurrency`, `jobs`, `source`, `leading_comment`, `handoffs` |
 | `workflows.<key>.jobs.<id>` | The job as written, plus `os` (derived; the model holds it apart from the raw job): `linux`, `windows`, `macos`, `expression`, `none` (calls a reusable workflow) or `unknown` (a label that names no system) |
-| `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`), `exits` and `entries` (`job`, `kind`, `name`, `via`, and `if` for run artifacts) |
+| `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`, and `uncertain` when true), `exits` and `entries` (`job`, `kind`, `name`, `via`, `if` for run artifacts, and `uncertain` when true) |
 | `used_by` | `action:<key>` or `workflow:<key>` to the sorted list of workflows and actions of the same repository that use it |
 | `skipped` | `path`, `kind` (`action` or `workflow`), `reason` |
 
@@ -102,10 +102,29 @@ Notes:
 - `edges` link a job to a job it waits for when the consumer reads `needs.<job>.outputs.<name>` of a
   job it lists in `needs`, or downloads an artifact that job uploaded. For artifacts, the producer can
   be any job in the consumer's `needs` chain, direct or not; the edge starts at the job that uploads.
+  Job ids and output names match without regard to case, as GitHub contexts do, in the dotted and the
+  `['bracket']` forms; so do `inputs.x` and `inputs['x']`.
+- A download takes an upload only when it can run after it: the uploading job is in the downloading
+  job's `needs` chain, or it is the same job and the download step comes later. Jobs that run in
+  parallel hand nothing to each other, so the upload stays an exit.
+- A `download-artifact` step that reads another run (it gets a `github-token` and a `run-id` other
+  than `${{ github.run_id }}`, or a `repository` other than this one or `${{ github.repository }}`)
+  takes none of this run's artifacts and makes no edge. It is an `entry` of kind `run-artifact`, named
+  by its `name`, else its `pattern`, else its `artifact-ids`, else `*`. The action reads `run-id` and
+  `repository` only together with a `github-token`, so without one the step reads this run.
+- `artifact-ids` takes only what it can be traced to: an item `${{ needs.<job>.outputs.<x> }}`
+  whose output is exactly `${{ steps.<id>.outputs.artifact-id }}` of an upload step with that `id` in
+  that job. Any other id takes no file, and an upload nothing else downloads stays an exit.
+- `actions/upload-artifact/merge` is a download of its `pattern` (default `*`) followed by an upload of
+  its `name` (default `merged-artifacts`).
 - Artifact names that hold `${{ ... }}` expressions are matched as patterns: each expression stands for
   any text, on both the upload and the `download-artifact` `name` or `pattern`. An upload with an
-  expression is an `exit` only when no download in the workflow can match it, so a name that is only an
-  expression matches every download.
+  expression is an `exit` only when no download in the workflow can take it. A name that is only
+  expressions is the exception: it matches a download `name` only when that is the same expression,
+  and otherwise only a `pattern` or a download with no name.
+- `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only because an
+  expression in a name stands for any text, and on a `run-artifact` exit whose name holds an
+  expression: both rest on a guess about a name known only at run time.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
   matched by a rule. An `entry` is a file brought into the run by a rule. `via` is the local action a
   rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for

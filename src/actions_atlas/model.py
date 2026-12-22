@@ -80,15 +80,20 @@ class Edge:
     """Names of the artifacts the producer uploads and the consumer downloads."""
     values: tuple[str, ...]
     """Names of the producer's outputs the consumer reads."""
+    uncertain: bool = False
+    """Whether a file was matched only because an expression in a name stands for any text."""
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form."""
-        return {
+        """Return the JSON-ready form; `uncertain` is present only when true."""
+        edge: dict[str, Any] = {
             "from": self.producer,
             "to": self.consumer,
             "files": list(self.files),
             "values": list(self.values),
         }
+        if self.uncertain:
+            edge["uncertain"] = True
+        return edge
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,9 +109,11 @@ class Handoff:
     workflow."""
     condition: str | None = None
     """The `if` of the step, kept for run artifacts."""
+    uncertain: bool = False
+    """Whether the row rests on a guess: the name of an uploaded artifact holds an expression."""
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form; `if` is present only when the step has a condition."""
+        """Return the JSON-ready form; `if` and `uncertain` are present only when set."""
         row: dict[str, Any] = {
             "job": self.job,
             "kind": str(self.kind),
@@ -115,6 +122,8 @@ class Handoff:
         }
         if self.condition is not None:
             row["if"] = self.condition
+        if self.uncertain:
+            row["uncertain"] = True
         return row
 
 
