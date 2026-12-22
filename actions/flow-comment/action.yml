@@ -1,0 +1,35 @@
+name: Flow comment
+description: >-
+  Draws the workflows a pull request changes as Mermaid flowcharts and keeps them in one comment
+  of the pull request.
+author: Kings-Products
+
+inputs:
+  base:
+    description: >-
+      Git ref to compare against. Default: the merge base of the pull request with its base branch.
+      The checkout must hold it (`fetch-depth: 0`).
+    required: false
+    default: ''
+  github-token:
+    description: >-
+      Token that writes the comment (`pull-requests: write`).
+    required: false
+    default: ${{ github.token }}
+  python-version:
+    description: Python version that runs Actions Atlas.
+    required: false
+    default: '3.13'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+    - shell: bash
+      run: python "$ACTION_ROOT/actions/flow-comment/flow_comment.py"
+      env:
+        ACTION_ROOT: ${{ github.action_path }}/../..
+        INPUT_BASE: ${{ inputs.base }}
+        GH_TOKEN: ${{ inputs.github-token }}

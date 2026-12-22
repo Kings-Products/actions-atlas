@@ -361,6 +361,49 @@ objects with the same hardened calls as above: only regular `.yml`/`.yaml` files
 written to a temporary folder, never checked out; symlinks, submodules and paths holding `..` or `.git`
 are skipped, and nothing from the repository is run.
 
+### Comment on pull requests
+
+The `flow-comment` action runs `flow` on a pull request and keeps the result in one comment.
+
+```yaml
+name: Workflow flow
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  flow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Kings-Products/actions-atlas/actions/flow-comment@<ref>
+```
+
+| Input | Meaning |
+|---|---|
+| `base` | Git ref to compare against; default: the merge base of the checkout with the tip of the pull request's base branch |
+| `github-token` | Token that writes the comment; default `${{ github.token }}` |
+| `python-version` | Python that runs the engine; default `3.13` |
+
+- One comment per pull request. It starts with a hidden marker and is only recognised when the token's own
+  login wrote it (`GITHUB_TOKEN`, a personal token or a GitHub App token), so a marker pasted by someone else is
+  ignored. It is created on the first change, updated only when its text differs, and rewritten to
+  "No workflow changes." when the flow disappears; nothing is posted when there never was a change.
+- The engine is installed from the action's own checkout, in a virtual environment under the runner's
+  temporary folder, so the action and the engine are always the same version and the caller's
+  repository is not touched. That checkout has no git history, which hatch-vcs needs to compute the
+  version, so the install sets `SETUPTOOLS_SCM_PRETEND_VERSION` (the reported version is `0.0.0+flowcomment`).
+- On a pull request from a fork the token is read-only: the Markdown goes to the job summary only, with a
+  notice, and the job stays green. The summary is always written. A token refused with 401 or 403 is treated
+  the same way.
+- A shallow clone fails with the instruction to set `fetch-depth: 0`: the base commit must be in the checkout.
+- The logic is in `actions/flow-comment/flow_comment.py` (standard library only); `action.yml` only calls it.
+
 ## Development
 
 | Task | Command |

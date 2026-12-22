@@ -1,7 +1,8 @@
 name: pr
 
-# One graph per PR: Verify (title, actionlint, zizmor) -> Tests -> Result. `Result` is the one check
-# to require. The title-recheck workflow re-runs `Verify` by its job and step names, so keep them.
+# One graph per PR: Verify (title, actionlint, zizmor) -> Tests -> Result; Workflow flow runs beside it.
+# `Result` is the one check to require. The title-recheck workflow re-runs `Verify` by its job and step
+# names, so keep them.
 # Nothing starts on a draft: marking the PR ready for review starts the run, and so does doing it again.
 
 on:
@@ -66,6 +67,24 @@ jobs:
       install: '.'
       runner: unittest
       build-check: true
+
+  # Not in the needs of Result: a drawing that fails must not hold a merge.
+  flow:
+    name: Workflow flow
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Comment the changed workflows
+        uses: ./actions/flow-comment
 
   result:
     name: Result
