@@ -16,6 +16,18 @@ def git(repo: Path, *args: str) -> None:
     )
 
 
+class ParseRemoteHostTests(unittest.TestCase):
+    def test_the_host_is_found_in_https_ssh_and_scp_remotes(self):
+        for url, host in (
+            ("https://GitHub.com/own/repo.git", "github.com"),
+            ("https://user:token@git.example.org/own/repo", "git.example.org"),
+            ("git@gitlab.com:own/repo.git", "gitlab.com"),
+            ("ssh://git@host.test:2222/own/repo", "host.test"),
+        ):
+            with self.subTest(url):
+                self.assertEqual(gitinfo.parse_remote_host(url), host)
+
+
 class ParseRemoteTests(unittest.TestCase):
     def test_https_ssh_and_scp_remotes_give_owner_and_name(self):
         for url in (
@@ -77,6 +89,29 @@ class GitFactsTests(unittest.TestCase):
 
         self.assertEqual(len(gitinfo.commit_sha(link) or ""), 40)
 
+    def test_the_default_branch_comes_from_the_origin_head(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+
+        self.assertEqual(gitinfo.default_branch(self.repo), "trunk")
+
+    def test_a_folder_inside_a_repository_has_no_default_branch(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        inner = self.repo / "inner"
+        inner.mkdir()
+
+        self.assertIsNone(gitinfo.default_branch(inner))
+
+    def test_a_repository_without_a_remote_has_no_default_branch(self):
+        git(self.repo, "init", "-q")
+
+        self.assertIsNone(gitinfo.default_branch(self.repo))
+
     def test_a_repository_without_commits_has_no_ref(self):
         git(self.repo, "init", "-q")
 
@@ -130,8 +165,11 @@ class GitFactsTests(unittest.TestCase):
             gitinfo.repository_name(self.repo)
             gitinfo.commit_sha(self.repo)
             gitinfo.latest_version(self.repo)
+            gitinfo.default_branch(self.repo)
+            gitinfo.tag_names(self.repo)
+            gitinfo.remote_host(self.repo)
 
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 6)
         for command in calls:
             self.assertEqual(command[:2], ["git", "--no-optional-locks"])
             self.assertIn("core.fsmonitor=false", command)
@@ -161,6 +199,24 @@ class GitFactsTests(unittest.TestCase):
         gitinfo.repository_name(self.repo)
 
         self.assertFalse(marker.exists())
+
+    def test_the_remote_host_comes_from_the_origin_remote(self):
+        git(self.repo, "init", "-q")
+        git(self.repo, "remote", "add", "origin", "git@gitlab.example.com:own/repo.git")
+
+        self.assertEqual(gitinfo.remote_host(self.repo), "gitlab.example.com")
+
+    def test_tags_are_listed_by_name(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        for tag in ("v1", "v1.2.3", "nightly"):
+            git(self.repo, "tag", tag)
+
+        self.assertEqual(gitinfo.tag_names(self.repo), {"v1", "v1.2.3", "nightly"})
+
+    def test_a_folder_that_is_not_a_repository_has_no_tags_and_no_host(self):
+        self.assertEqual(gitinfo.tag_names(self.repo), frozenset())
+        self.assertIsNone(gitinfo.remote_host(self.repo))
 
     def test_a_missing_git_executable_is_tolerated(self):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):

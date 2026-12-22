@@ -1,0 +1,8 @@
+{% macro toc(items) %}
+<nav class="toc" aria-label="On this page">
+  <h2>On this page</h2>
+  {% for item in items %}
+  <a href="#{{ item.id }}"><span>{{ item.title }}</span><span class="n">{{ item.count if item.count is not none else '' }}</span></a>
+  {% endfor %}
+</nav>
+{% endmacro %}

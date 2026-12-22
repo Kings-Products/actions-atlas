@@ -1,0 +1,33 @@
+{% from "partials/icons.html" import sprite %}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ shell.title }}</title>
+  {% for href in shell.stylesheets %}
+  <link rel="stylesheet" href="{{ href }}">
+  {% endfor %}
+  <script>
+    (function () {
+      var theme;
+      try { theme = localStorage.getItem('actions-atlas-theme'); } catch (e) {}
+      if (!theme) theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+</head>
+<body class="site-page">
+  <a class="skip" href="#main">Skip to content</a>
+  {{ sprite() }}
+  <div class="site{{ ' site-embed' if shell.embed else '' }}">
+    {% if shell.sidebar %}
+    {% include "partials/sidebar.html" %}
+    {% endif %}
+    <main class="main" id="main" tabindex="-1">
+      {% block main %}{% endblock %}
+    </main>
+  </div>
+  <script src="{{ shell.script }}"></script>
+</body>
+</html>

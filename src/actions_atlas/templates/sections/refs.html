@@ -1,0 +1,8 @@
+{% from "partials/section.html" import section_frame %}
+{% call section_frame(section) %}
+<ul class="reflist">
+  {% for row in section.body.rows %}
+  <li><span class="kind">{{ row.kind }}</span><a href="{{ row.href }}">{{ row.name }}</a></li>
+  {% endfor %}
+</ul>
+{% endcall %}

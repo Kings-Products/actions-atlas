@@ -6,8 +6,8 @@
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
 workflows) and generates a static reference documentation site.
 
-The project is at an early stage: `inspect` reads a repository into a JSON model, but the `build`
-command is not implemented yet and exits with code 2.
+`inspect` reads a repository into a JSON model; `build` renders that model as a static site: plain
+HTML, one stylesheet and one script, relative links, no external requests.
 
 ## Requirements
 
@@ -28,8 +28,81 @@ actions-atlas --version
 # Read a repository into a JSON model (stdout, or a file with -o)
 actions-atlas inspect path/to/repo -o model.json
 
-# Build the reference site of a repository (not implemented yet, exits with code 2)
+# Build the reference site of a repository
 actions-atlas build path/to/repo -o site
+
+# Open it straight from disk (no server needed)
+open site/index.html
+```
+
+## The `build` command
+
+```bash
+actions-atlas build <repo> -o <folder> [--repository owner/name] [--config rules.yml] [--ref REF]
+                    [--coverage coverage.json] [--style NAME|FILE.css] [--embed] [--base-url URL]
+```
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--output` | Folder to write the site into (required): missing, empty, or holding an earlier build; see "The output folder" below |
+| `--repository`, `--config` | Same as `inspect` |
+| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y` and the tag `vN` exists, else the version tag, else the default branch of the clone, else `main`. "View source" links are written only when the remote is on github.com or unknown |
+| `--coverage` | JSON file with test coverage per action; see below. A key that is not an action warns on stderr |
+| `--style` | `default`, or the path of a CSS file loaded after the built-in sheet; see below |
+| `--embed` | Pages without sidebar and theme toggle (content and "On this page" stay), for an iframe |
+| `--base-url` | Make every link absolute under this URL. Relative links already work from `file://` and any sub-path, so leave it out unless a consumer needs absolute links |
+
+The output is deterministic: the same repository and options give byte-identical files.
+
+| Page | Path |
+|---|---|
+| Catalog with search | `index.html` |
+| One per action | `actions/<key>.html` (the root action `.` is `actions/repository-root.html`) |
+| One per workflow | `workflows/<key>.html` |
+
+A section with no data is left out of the page and of its "On this page" list. "View source" is left out
+when the repository name is unknown.
+
+### The output folder
+
+A build never deletes anything it did not write.
+
+- The site is rendered in a temporary folder first and copied to the output only when every page
+  rendered, so a failed build leaves the earlier site as it was.
+- The output may be a missing or empty folder, or one that holds an earlier build. A folder with other
+  files and no `.actions-atlas.json` is refused (exit code 2): pick an empty folder.
+- `.actions-atlas.json` lists every file the build wrote. A rebuild removes exactly those files, then
+  the folders it leaves empty; other files in the folder (a `CNAME`, for example) stay. A listed path
+  that leaves the folder makes the build stop, and a symbolic link is never followed: a link where the
+  site needs a file or folder is reported, not written through.
+- The output may not be the repository folder or one of its parents, nor a folder that holds a file
+  the build reads (an action, a workflow, the rules file, the coverage file): exit code 2, nothing
+  touched. A folder inside the repository that holds none of them, such as `docs/site`, is fine.
+
+Files the reader leaves out (`skipped`) are listed on stderr, one `actions-atlas: skipped <path>: <reason>` line each.
+
+### Coverage file
+
+A JSON object mapping an action key to an integer percent. An action missing from the file shows no
+"Test coverage" entry.
+
+```json
+{
+  "build": 92,
+  "git/tag": 100
+}
+```
+
+### Styles
+
+The look is a block of CSS custom properties (`--bg`, `--text`, `--accent`, the runner colors, the
+fonts) at the top of `assets/site.css`, with a dark variant under `[data-theme="dark"]`.
+`--style path/to/theme.css` copies the file to `assets/style.css` and links it after `site.css`, so it
+only needs to override the properties it changes:
+
+```css
+:root { --accent: #0b6e4f; }
+[data-theme="dark"] { --accent: #4fd1a1; }
 ```
 
 ## The `inspect` command

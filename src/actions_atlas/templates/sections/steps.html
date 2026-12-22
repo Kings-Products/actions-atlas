@@ -1,0 +1,26 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/section.html" import section_frame %}
+{% macro ref(target, class='') %}
+{% if target.href %}
+<a{% if class %} class="{{ class }}"{% endif %} href="{{ target.href }}"{% if target.external %} target="_blank" rel="noopener"{% endif %}>{{ target.text }}</a>
+{%- else -%}
+<span{% if class %} class="{{ class }}"{% endif %}>{{ target.text }}</span>
+{%- endif %}
+{% endmacro %}
+{% call section_frame(section) %}
+<ol class="steps">
+  {% for step in section.body.rows %}
+  <li class="step">
+    <span class="ix">{{ step.index }}</span>
+    <span class="tag mono">{{ step.kind }}</span>
+    <span class="step-main">
+      {{ ref(step.main, 'tgt') }}
+      {% for sub in step.subs %}
+      <span class="sub">{% if sub.ref %}{{ sub.text }} {{ ref(sub.ref) }}{% else %}{{ sub.text }}{% endif %}</span>
+      {% endfor %}
+    </span>
+    <span class="where">{{ step.where }}{% if step.where_external %} {{ icon('external') }}{% endif %}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% endcall %}

@@ -1,0 +1,15 @@
+{# Frame of a titled section; the body is the macro's caller block. #}
+{% macro section_frame(section) %}
+<section class="section{{ ' wide' if section.wide else '' }}" id="{{ section.id }}" aria-labelledby="{{ section.id }}-h">
+  <div class="section-head">
+    <h2 class="h2" id="{{ section.id }}-h"><a href="#{{ section.id }}">{{ section.title }}</a></h2>
+    {% if section.count is not none %}
+    <span class="count">{{ section.count }}</span>
+    {% endif %}
+  </div>
+  {% if section.note %}
+  <p class="section-note">{{ section.note }}</p>
+  {% endif %}
+  {{ caller() }}
+</section>
+{% endmacro %}
