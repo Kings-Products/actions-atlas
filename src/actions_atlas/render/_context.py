@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .._references import Resolver
-from ..model import Model
+from ..model import Model, WorkflowScope
 from ._links import PageIndex, PageLinks
 from ._names import ROOT_ACTION_KEY, group_actions
 from ._options import SiteOptions, resolve_ref
@@ -43,6 +43,18 @@ class Uses:
 
 
 @dataclass(frozen=True)
+class WorkflowGroup:
+    """Workflows listed together under one title, in name order."""
+
+    id: str
+    """Anchor of the group in the catalog."""
+    title: str
+    noun: str
+    """What one workflow of the group is called."""
+    keys: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SiteContext:
     """The model plus what the pages derive from it once."""
 
@@ -56,6 +68,7 @@ class SiteContext:
     deprecated: frozenset[str]
     folders: dict[str, list[str]]
     top_level: list[str]
+    workflow_groups: tuple[WorkflowGroup, ...]
 
     @classmethod
     def create(cls, model: Model, options: SiteOptions, folder_name: str) -> SiteContext:
@@ -79,6 +92,7 @@ class SiteContext:
             resolver=Resolver(model.repository, repo_dirs, set(model.workflows)),
             folders=folders,
             top_level=top_level,
+            workflow_groups=_group_workflows(model),
             deprecated=frozenset(
                 key
                 for key, action in model.actions.items()
@@ -120,6 +134,10 @@ class SiteContext:
         joined = f"{self.model.repository}/{path}" if path else self.model.repository
         return f"{joined}@{self.ref}"
 
+    def workflow_noun(self, key: str) -> str:
+        """What the pages call a workflow: the noun of the group it is listed in."""
+        return next(group.noun for group in self.workflow_groups if key in group.keys)
+
     def is_deprecated(self, key: str) -> bool:
         """Whether the description of an action starts with "Deprecated"."""
         return key in self.deprecated
@@ -138,6 +156,21 @@ class SiteContext:
             if name not in (key, ROOT_ACTION_KEY) and name in self.model.actions:
                 return name
         return None
+
+
+def _group_workflows(model: Model) -> tuple[WorkflowGroup, ...]:
+    """Split the workflows by scope; a repository that shares none keeps one plain group."""
+    shared, own = (
+        tuple(sorted(key for key, workflow in model.workflows.items() if workflow.scope == scope))
+        for scope in (WorkflowScope.SHARED, WorkflowScope.REPOSITORY)
+    )
+    if not shared:
+        return (WorkflowGroup("c-workflows", "Workflows", "Workflow", own),) if own else ()
+    groups = (
+        WorkflowGroup("c-shared-workflows", "Shared workflows", "Shared workflow", shared),
+        WorkflowGroup("c-repository-workflows", "Repository workflows", "Repository workflow", own),
+    )
+    return tuple(group for group in groups if group.keys)
 
 
 def _site_name(repository: str | None, folder_name: str) -> str:

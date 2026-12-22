@@ -1,4 +1,4 @@
-"""Extracts the description a workflow author wrote as a leading `#` comment."""
+"""Reads the leading `#` comments of a workflow: its description and this tool's mark."""
 
 import re
 
@@ -36,6 +36,7 @@ _BOILERPLATE = re.compile(
 _CLOSING_FRAME = re.compile(r"\s+#+$")
 _GENERATED_MARKER = re.compile(r"\bDO NOT EDIT\b")
 _DIRECTIVE = re.compile(r"^(yaml-language-server|yamllint|zizmor|shellcheck|vim|-\*-)", re.I)
+_REPOSITORY_MARK = re.compile(r"^atlas:\s*repository$", re.I)
 
 
 def leading_comment(text: str) -> str | None:
@@ -43,7 +44,8 @@ def leading_comment(text: str) -> str | None:
 
     That is the `#` block before the first key or, failing that, the one right after a leading
     `name:` key. Licence headers, generated-file notices and editor or linter directives are not
-    descriptions and are dropped, and so are separator lines such as `# -----`.
+    descriptions and are dropped, and so are separator lines such as `# -----` and the
+    `# atlas: repository` mark.
 
     Args:
         text: The raw file content.
@@ -52,32 +54,54 @@ def leading_comment(text: str) -> str | None:
         Paragraphs joined by blank lines, with each paragraph on one line, or None when there is
         no description.
     """
+    descriptions = (_description(block) for block in _leading_blocks(text))
+    return next((description for description in descriptions if description), None)
+
+
+def is_marked_repository(text: str) -> bool:
+    """Tell whether a leading comment holds the line `# atlas: repository`.
+
+    The mark says that a workflow is for its own repository even though it can be called. It is
+    read in the same places as the description.
+    """
+    return any(_REPOSITORY_MARK.match(body) for block in _leading_blocks(text) for body in block)
+
+
+def _leading_blocks(text: str) -> list[list[str]]:
+    """The comments before the first key and the ones right after a leading `name:` key."""
     lines = text.splitlines()
-    found, stopped_at = _comment_block(lines, 0)
-    if found or stopped_at is None or not lines[stopped_at].startswith("name:"):
-        return found
-    return _comment_block(lines, stopped_at + 1)[0]
+    block, stopped_at = _comment_block(lines, 0)
+    if stopped_at is None or not lines[stopped_at].startswith("name:"):
+        return [block]
+    return [block, _comment_block(lines, stopped_at + 1)[0]]
 
 
-def _comment_block(lines: list[str], start: int) -> tuple[str | None, int | None]:
+def _comment_block(lines: list[str], start: int) -> tuple[list[str], int | None]:
     """Read comments from `start` up to the first line of content.
 
     Returns:
-        The description found and the index of the line that ended the block, or None when the
-        file ended first.
+        The text of each comment line and the index of the line that ended the block, or None when
+        the file ended first.
     """
-    paragraphs: list[list[str]] = [[]]
+    block: list[str] = []
     for index in range(start, len(lines)):
         line = lines[index].rstrip()
         if line.startswith("#"):
-            body = _CLOSING_FRAME.sub("", line.lstrip("#")).strip()
-            if not body or _DECORATION.match(body):
-                paragraphs.append([])
-            elif not _DIRECTIVE.match(body):
-                paragraphs[-1].append(body)
+            block.append(_CLOSING_FRAME.sub("", line.lstrip("#")).strip())
         elif line and line != "---":
-            return _join(paragraphs), index
-    return _join(paragraphs), None
+            return block, index
+    return block, None
+
+
+def _description(block: list[str]) -> str | None:
+    """Turn comment lines into paragraphs, without separators, directives and marks."""
+    paragraphs: list[list[str]] = [[]]
+    for body in block:
+        if not body or _DECORATION.match(body):
+            paragraphs.append([])
+        elif not _DIRECTIVE.match(body) and not _REPOSITORY_MARK.match(body):
+            paragraphs[-1].append(body)
+    return _join(paragraphs)
 
 
 def _is_boilerplate(paragraph: str) -> bool:

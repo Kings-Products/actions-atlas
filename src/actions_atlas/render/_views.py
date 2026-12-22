@@ -107,6 +107,14 @@ class SidebarFolder:
 
 
 @dataclass(frozen=True)
+class SidebarGroup:
+    """A titled list of workflows in the sidebar."""
+
+    title: str
+    items: tuple[SidebarItem, ...]
+
+
+@dataclass(frozen=True)
 class Sidebar:
     """The navigation column."""
 
@@ -117,8 +125,7 @@ class Sidebar:
     folders: tuple[SidebarFolder, ...]
     root_actions: tuple[SidebarItem, ...]
     action_count: int
-    workflows: tuple[SidebarItem, ...]
-    workflow_count: int
+    workflow_groups: tuple[SidebarGroup, ...]
 
 
 @dataclass(frozen=True)

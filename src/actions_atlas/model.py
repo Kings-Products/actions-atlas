@@ -72,6 +72,15 @@ class Role(StrEnum):
     ENTRY = "entry"
 
 
+class WorkflowScope(StrEnum):
+    """Who a workflow is written for."""
+
+    SHARED = "shared"
+    """Other repositories call it."""
+    REPOSITORY = "repository"
+    """Only the repository that holds it uses it."""
+
+
 class SkippedKind(StrEnum):
     """What a file that could not be read was meant to be."""
 
@@ -209,6 +218,9 @@ class Workflow:
     """The `on` key as written: a string, a list or a mapping."""
     triggers: list[str]
     reusable: bool
+    """Whether it declares `workflow_call`."""
+    scope: WorkflowScope
+    """Shared when it is reusable, unless a comment of its author keeps it to the repository."""
     os: list[RunnerOs]
     """Distinct systems of the jobs, in order of first appearance."""
     permissions: Any
@@ -232,6 +244,7 @@ class Workflow:
             "on": deepcopy(self.on),
             "triggers": list(self.triggers),
             "reusable": self.reusable,
+            "scope": str(self.scope),
             "os": [str(system) for system in self.os],
             "permissions": deepcopy(self.permissions),
             "concurrency": deepcopy(self.concurrency),

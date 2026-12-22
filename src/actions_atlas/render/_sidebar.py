@@ -1,4 +1,4 @@
-"""The sidebar: actions grouped by folder, then workflows."""
+"""The sidebar: actions grouped by folder, then the groups of workflows."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import posixpath
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import ROOT_ACTION_KEY, split_key
-from ._views import Sidebar, SidebarFolder, SidebarItem
+from ._views import Sidebar, SidebarFolder, SidebarGroup, SidebarItem
 
 
 def build_sidebar(ctx: SiteContext, links: PageLinks, current: tuple[str, str] | None) -> Sidebar:
@@ -35,6 +35,15 @@ def build_sidebar(ctx: SiteContext, links: PageLinks, current: tuple[str, str] |
             deprecated=ctx.is_deprecated(key),
         )
 
+    def workflow_item(key: str) -> SidebarItem:
+        return SidebarItem(
+            name=key.lower(),
+            label=key,
+            title=key,
+            href=links.workflow(key),
+            current=current == ("workflow", key),
+        )
+
     sidebar_folders = tuple(
         SidebarFolder(
             id=f"s-folder-{index}",
@@ -52,15 +61,8 @@ def build_sidebar(ctx: SiteContext, links: PageLinks, current: tuple[str, str] |
         folders=sidebar_folders,
         root_actions=tuple(action_item(key) for key in top_level),
         action_count=len(ctx.model.actions),
-        workflows=tuple(
-            SidebarItem(
-                name=key.lower(),
-                label=key,
-                title=key,
-                href=links.workflow(key),
-                current=current == ("workflow", key),
-            )
-            for key in sorted(ctx.model.workflows)
+        workflow_groups=tuple(
+            SidebarGroup(group.title, tuple(workflow_item(key) for key in group.keys))
+            for group in ctx.workflow_groups
         ),
-        workflow_count=len(ctx.model.workflows),
     )

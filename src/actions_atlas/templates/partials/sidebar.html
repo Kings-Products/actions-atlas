@@ -44,14 +44,14 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% if sb.workflow_count %}
-    <h2 class="sb-title">Workflows <span class="n">{{ sb.workflow_count }}</span></h2>
+    {% for group in sb.workflow_groups %}
+    <h2 class="sb-title">{{ group.title }} <span class="n">{{ group.items|length }}</span></h2>
     <ul class="sb-list">
-      {% for entry in sb.workflows %}
+      {% for entry in group.items %}
       {{ item(entry) }}
       {% endfor %}
     </ul>
-    {% endif %}
+    {% endfor %}
     {% if sb.with_filter %}
     <p class="sb-empty" hidden>No matching names.</p>
     {% endif %}

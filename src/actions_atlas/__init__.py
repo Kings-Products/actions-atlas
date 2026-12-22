@@ -23,6 +23,7 @@ from .model import (
     Skipped,
     SkippedKind,
     Workflow,
+    WorkflowScope,
     YamlMapping,
 )
 from .reader import read_repository
@@ -49,6 +50,7 @@ __all__ = [
     "Skipped",
     "SkippedKind",
     "Workflow",
+    "WorkflowScope",
     "YamlMapping",
     "__version__",
     "read_repository",

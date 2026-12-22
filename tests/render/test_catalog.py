@@ -28,6 +28,26 @@ class CatalogTests(SiteCase):
         self.assertIn("Workflows", titles)
         self.assertNotIn("Actions", titles)
 
+    def test_shared_and_repository_workflows_have_their_own_sections(self):
+        call = WORKFLOW.replace("push", "workflow_call")
+        site = self.build(
+            {
+                ".github/workflows/lint.yml": call,
+                ".github/workflows/main.yml": WORKFLOW,
+                ".github/workflows/pipeline.yml": f"# atlas: repository\n{call}",
+            }
+        )
+
+        page = read_page(site, "index.html")
+        rows = {e.attrs["href"]: e.text.split() for e in page.find("a", cls="cat-row")}
+        self.assertEqual(
+            [" ".join(h.text.split()) for h in page.find("h2", cls="cat-h2")],
+            ["Shared workflows 1", "Repository workflows 2"],
+        )
+        self.assertIn("3 workflows (1 shared)", page.text())
+        self.assertEqual(rows["workflows/lint.html"], ["lint"])
+        self.assertEqual(rows["workflows/pipeline.html"], ["pipeline", "workflow_call"])
+
     def test_the_sidebar_omits_the_group_that_has_no_pages(self):
         site = self.build({"actions/a/action.yml": ACTION})
 

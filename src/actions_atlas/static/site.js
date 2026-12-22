@@ -204,7 +204,7 @@
 
   /* ---------- Sidebar ---------- */
 
-  /** Filters the sidebar tree by name, opening the folders that hold a match. */
+  /** Filters the sidebar tree by name, opening the folders and hiding the titles left without a match. */
   const initSidebarFilter = (input) => {
     const nav = input.closest('.sidebar');
     const items = Array.from(nav.querySelectorAll('li[data-name]'));
@@ -223,6 +223,10 @@
         const anyVisible = list && list.querySelector('li[data-name]:not([hidden])');
         folder.hidden = query !== '' && !anyVisible;
         if (query && anyVisible) setExpanded(folder.querySelector('.sb-folder'), true);
+      });
+      nav.querySelectorAll('.sb-title').forEach((title) => {
+        const list = title.nextElementSibling;
+        title.hidden = query !== '' && !list.querySelector('li[data-name]:not([hidden])');
       });
       if (emptyMessage) emptyMessage.hidden = !(query && shown === 0);
     });

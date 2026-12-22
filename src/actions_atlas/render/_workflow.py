@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..model import RefKind, Workflow
+from ..model import RefKind, Workflow, WorkflowScope
 from ._context import SiteContext
 from ._graph import graph_body
 from ._jobs import jobs_body
@@ -48,7 +48,7 @@ def _header(ctx: SiteContext, links: PageLinks, key: str) -> Header:
         meta.append(MetaItem("View source", link=Link(workflow.source, url, external=True)))
     comment = workflow.leading_comment
     return Header(
-        eyebrow="Reusable workflow" if workflow.reusable else "Workflow",
+        eyebrow=ctx.workflow_noun(key),
         title=key,
         abstract=ctx.prose.block(comment, links, set(workflow.jobs)) if comment else None,
         meta=tuple(meta),
@@ -118,7 +118,7 @@ def _parameter_sections(ctx: SiteContext, links: PageLinks, key: str) -> list[Se
 def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ...]:
     workflow = ctx.model.workflows[key]
     sections = []
-    if workflow.reusable:
+    if workflow.scope == WorkflowScope.SHARED:
         usage = workflow_usage(ctx, f"{PAGE_ID}-yaml", key)
         sections.append(
             Section(
