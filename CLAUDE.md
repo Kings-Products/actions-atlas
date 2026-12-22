@@ -1,8 +1,8 @@
 # Actions Atlas
 
-Python CLI (`actions-atlas`) that will read a GitHub Actions repository (`action.yml` files and
-reusable workflows) and generate a static reference site. Package `actions_atlas` under `src/`;
-`inspect` prints the JSON model, `build` is still a stub that exits with code 2.
+Python CLI (`actions-atlas`) that reads a GitHub Actions repository (`action.yml` files and reusable
+workflows) and generates a static reference site. Package `actions_atlas` under `src/`; `inspect`
+prints the JSON model, `build` renders the site.
 
 ## Layout
 
@@ -19,10 +19,28 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 | `_handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
-| `_gitinfo.py` | `version`, `ref` and the repository name from git |
+| `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git |
+| `render/__init__.py` | Renderer API: `build_site`, `SiteOptions`, `Style`, `resolve_ref`, `load_coverage`, `OptionsError` |
+| `render/_site.py` | `build_site`: writes pages and assets, cleans the generated folders |
+| `render/_options.py` | `SiteOptions`, `Style`, ref resolution and the coverage file |
+| `render/_context.py` | `SiteContext`: what every page builder shares (model, links, prose, `uses` resolver) |
+| `render/_action.py`, `_workflow.py`, `_catalog.py`, `_sidebar.py` | One builder per page type, returning the typed views |
+| `render/_params.py`, `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
+| `render/_views.py` | The dataclasses handed to the templates |
+| `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
+| `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
+| `templates/` | `base.html`, one template per page type, `partials/` (macros, sprite) and `sections/` (one per section kind) |
+| `static/` | `site.css` (tokens first, labelled sections) and `site.js` (small named functions) |
 
 A leading underscore marks a module that is not public API. Tests mirror `src/`: `tests/test_<module>.py`
-(without the underscore) covers `src/actions_atlas/[_]<module>.py`.
+(without the underscore) covers `src/actions_atlas/[_]<module>.py`, and `tests/render/test_<module>.py`
+covers `render/`. `tests/render/support.py` holds the HTML parser, the link checker and `SiteCase`.
+
+Templates do presentation only: every value comes from a dataclass in `render/_views.py`. A section is
+a `Section(kind, ...)` rendered by `templates/sections/<kind>.html`; a page lists its sections and the
+"On this page" list is derived from the same list. Output must stay deterministic (sorted iteration,
+no timestamps). Icons are defined once, as a sprite in `partials/icons.html`. Generated pages use no
+inline `style=` except computed custom properties, and no inline script beyond the theme init.
 
 Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
 Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.

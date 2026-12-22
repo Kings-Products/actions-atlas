@@ -6,8 +6,8 @@
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
 workflows) and generates a static reference documentation site.
 
-The project is at an early stage: `inspect` reads a repository into a JSON model, but the `build`
-command is not implemented yet and exits with code 2.
+`inspect` reads a repository into a JSON model; `build` renders that model as a static site: plain
+HTML, one stylesheet and one script, relative links, no external requests.
 
 ## Requirements
 
@@ -28,8 +28,63 @@ actions-atlas --version
 # Read a repository into a JSON model (stdout, or a file with -o)
 actions-atlas inspect path/to/repo -o model.json
 
-# Build the reference site of a repository (not implemented yet, exits with code 2)
+# Build the reference site of a repository
 actions-atlas build path/to/repo -o site
+
+# Open it straight from disk (no server needed)
+open site/index.html
+```
+
+## The `build` command
+
+```bash
+actions-atlas build <repo> -o <folder> [--repository owner/name] [--config rules.yml] [--ref REF]
+                    [--coverage coverage.json] [--style NAME|FILE.css] [--embed] [--base-url URL]
+```
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--output` | Folder to write the site into (required). Only `index.html`, `actions/`, `workflows/` and `assets/` are replaced; other files are kept |
+| `--repository`, `--config` | Same as `inspect` |
+| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y`, else the version tag, else the default branch of the clone, else `main` |
+| `--coverage` | JSON file with test coverage per action; see below |
+| `--style` | `default`, or the path of a CSS file loaded after the built-in sheet; see below |
+| `--embed` | Pages without sidebar and theme toggle (content and "On this page" stay), for an iframe |
+| `--base-url` | Make every link absolute under this URL. Relative links already work from `file://` and any sub-path, so leave it out unless a consumer needs absolute links |
+
+The output is deterministic: the same repository and options give byte-identical files.
+
+| Page | Path |
+|---|---|
+| Catalog with search | `index.html` |
+| One per action | `actions/<key>.html` (the root action `.` is `actions/repository-root.html`) |
+| One per workflow | `workflows/<key>.html` |
+
+A section with no data is left out of the page and of its "On this page" list. "View source" is left out
+when the repository name is unknown.
+
+### Coverage file
+
+A JSON object mapping an action key to an integer percent. An action missing from the file shows no
+"Test coverage" entry.
+
+```json
+{
+  "build": 92,
+  "git/tag": 100
+}
+```
+
+### Styles
+
+The look is a block of CSS custom properties (`--bg`, `--text`, `--accent`, the runner colors, the
+fonts) at the top of `assets/site.css`, with a dark variant under `[data-theme="dark"]`.
+`--style path/to/theme.css` copies the file to `assets/style.css` and links it after `site.css`, so it
+only needs to override the properties it changes:
+
+```css
+:root { --accent: #0b6e4f; }
+[data-theme="dark"] { --accent: #4fd1a1; }
 ```
 
 ## The `inspect` command
