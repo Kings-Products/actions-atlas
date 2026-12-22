@@ -115,7 +115,7 @@ The site is published by each release. To publish a text or site fix without one
 | `[MAJOR]` | Only when the maintainer asks: the project stays on 0.x |
 | Drafts | CI runs only on pull requests that are ready for review |
 | Checks | `Result` is the check that must pass |
-| Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) scans every commit of the pull request. Revoke and replace a real secret: removing the commit is not enough. A fake value takes a `gitleaks:allow` comment on its line, or its fingerprint in `.gitleaksignore` |
+| Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) scans every commit of the pull request. Revoke and replace a real secret: removing the commit is not enough. A fake value takes a `gitleaks:allow` comment on its line, or its fingerprint (shown in the annotation) in `.gitleaksignore` when an earlier commit already has the line |
 
 ## Releases
 
