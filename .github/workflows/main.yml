@@ -25,3 +25,12 @@ jobs:
       build-check: true
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+
+  announce:
+    name: Announce
+    needs: release
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Say that it is out
+        run: echo "released"

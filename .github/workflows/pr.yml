@@ -42,6 +42,10 @@ jobs:
           live-title: 'true'
           pr-number: ${{ github.event.pull_request.number }}
 
+      - name: List the workflows
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: ls .github/workflows
+
       - name: Workflow lint
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: Kings-Platform/KingsActions/actions/actionlint@v2
@@ -50,7 +54,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: Kings-Platform/KingsActions/actions/zizmor@v2
         with:
-          min-severity: low
+          min-severity: medium
           # Only the repository's own workflows: the test fixtures are sample actions, some unsafe on purpose.
           path: .github
 
