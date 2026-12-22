@@ -76,7 +76,18 @@ class ReplacementTests(SiteCase):
         return ctx.replacement_of("old")
 
     def test_a_code_span_with_a_known_key_is_the_replacement(self):
-        self.assertEqual(self.replacement("'Deprecated. See `new`.'"), "new")
+        self.assertEqual(self.replacement("'Deprecated, use `new` instead.'"), "new")
+
+    def test_in_favour_of_followed_by_a_code_span_is_the_replacement(self):
+        self.assertEqual(self.replacement("'Deprecated in favour of `other`.'"), "other")
+        self.assertEqual(self.replacement("'Deprecated in favor of other.'"), "other")
+
+    def test_a_code_span_without_a_phrase_before_it_is_not_a_replacement(self):
+        self.assertIsNone(self.replacement("'Deprecated. See `new`.'"))
+
+    def test_a_negated_code_span_is_not_a_replacement(self):
+        self.assertIsNone(self.replacement("'Deprecated: do not use `new`, never use `other`.'"))
+        self.assertIsNone(self.replacement('"Deprecated: don\'t use `new`."'))
 
     def test_use_followed_by_a_known_key_is_the_replacement(self):
         self.assertEqual(self.replacement("'Deprecated, use new instead'"), "new")
@@ -96,4 +107,4 @@ class ReplacementTests(SiteCase):
         self.assertIsNone(self.replacement("'Deprecated. Gone.'", root))
 
     def test_a_code_span_with_an_unknown_name_is_not_a_replacement(self):
-        self.assertIsNone(self.replacement("'Deprecated, see `ghost`.'"))
+        self.assertIsNone(self.replacement("'Deprecated, use `ghost`.'"))
