@@ -5,20 +5,22 @@ are attributed to the job that calls them. `${{ inputs.x }}` in those is resolve
 caller's `with`, then the input default; at the top level of a workflow it is left as written.
 """
 
-import fnmatch
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ._references import Reference, RefKind, Resolver
+from ._artifact_names import names_match, pattern_matches
+from ._references import Reference, Resolver
 from ._rules import Rule
 from .model import (
     Action,
+    ActionType,
     Edge,
     Handoff,
     HandoffKind,
     Handoffs,
+    RefKind,
     Role,
     Workflow,
     YamlMapping,
@@ -36,6 +38,21 @@ Context = Mapping[str, str] | None
 _Stack = tuple[Reference, ...]
 
 
+class ScanError(Exception):
+    """Reading the handoffs of a workflow failed in a way nobody planned for."""
+
+    def __init__(self, key: str, error: Exception) -> None:
+        """Create the error.
+
+        Args:
+            key: The workflow whose own jobs or steps were being read; for a called workflow, the
+                called one, not the caller.
+            error: What was raised.
+        """
+        super().__init__(f"unexpected {type(error).__name__}: {error}")
+        self.key = key
+
+
 @dataclass(frozen=True, slots=True)
 class _Download:
     """A `download-artifact` step: one artifact by name, or those matching a pattern."""
@@ -44,10 +61,13 @@ class _Download:
     pattern: str | None
 
     def covers(self, artifact: str) -> bool:
-        """Tell whether the step downloads an artifact; with neither field it takes them all."""
+        """Tell whether the step can download an artifact; with neither field it takes them all.
+
+        An expression in either name stands for any text.
+        """
         if self.name is not None:
-            return self.name == artifact
-        return self.pattern is None or fnmatch.fnmatchcase(artifact, self.pattern)
+            return names_match(artifact, self.name)
+        return self.pattern is None or pattern_matches(artifact, self.pattern)
 
 
 @dataclass(slots=True)
@@ -59,6 +79,27 @@ class _Scan:
     downloads: list[_Download] = field(default_factory=list)
     exits: list[Handoff] = field(default_factory=list)
     entries: list[Handoff] = field(default_factory=list)
+
+    def take_files(self, other: "_Scan") -> None:
+        """Add the uploads and downloads of a nested scan, each once.
+
+        Keeping repeats out stops nested actions that each use the next one twice from growing the
+        lists exponentially.
+        """
+        self.uploads += [name for name in other.uploads if name not in self.uploads]
+        self.downloads += [item for item in other.downloads if item not in self.downloads]
+
+    def take_rows(self, exits: list[Handoff], entries: list[Handoff], via: str | None) -> None:
+        """Add the rows of a nested scan as this job's own, each once; `via` replaces theirs."""
+        for found, kept in ((exits, self.exits), (entries, self.entries)):
+            for row in found:
+                moved = (
+                    replace(row, job=self.job)
+                    if via is None
+                    else replace(row, job=self.job, via=via)
+                )
+                if moved not in kept:
+                    kept.append(moved)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,21 +138,35 @@ class Engine:
         self._resolver = resolver
         self._rules = rules
         self._memo: dict[tuple[str, tuple[tuple[str, str], ...] | None], dict[str, _Scan]] = {}
+        self._action_memo: dict[tuple[str, tuple[tuple[str, str], ...]], _Scan] = {}
 
     def handoffs(self, key: str) -> Handoffs:
-        """Return the edges, exits and entries of the workflow with this key."""
-        scans = self._scan_workflow(key, None, ())
+        """Return the edges, exits and entries of the workflow with this key.
+
+        Raises:
+            ScanError: Something unexpected went wrong; its `key` names the workflow to blame.
+        """
+        scans = self._scan_workflow(key, None, (Reference(RefKind.WORKFLOW, key),))
         exits, entries = _leaving(scans)
-        return Handoffs(edges=_edges(self._workflows[key], scans), exits=exits, entries=entries)
+        try:
+            edges = _edges(self._workflows[key], scans)
+        except Exception as error:
+            raise ScanError(key, error) from error
+        return Handoffs(edges=edges, exits=exits, entries=entries)
 
     def _scan_workflow(self, key: str, context: Context, stack: _Stack) -> dict[str, _Scan]:
         """Scan every job of a workflow; the result depends only on the key and the inputs."""
         memo_key = (key, None if context is None else tuple(sorted(context.items())))
         if memo_key not in self._memo:
-            self._memo[memo_key] = {
-                job_id: self._scan_job(job_id, job, context, stack)
-                for job_id, job in self._workflows[key].jobs.items()
-            }
+            try:
+                self._memo[memo_key] = {
+                    job_id: self._scan_job(job_id, job, context, stack)
+                    for job_id, job in self._workflows[key].jobs.items()
+                }
+            except ScanError:
+                raise
+            except Exception as error:
+                raise ScanError(key, error) from error
         return self._memo[memo_key]
 
     def _scan_job(self, job_id: str, job: YamlMapping, context: Context, stack: _Stack) -> _Scan:
@@ -131,12 +186,9 @@ class Engine:
         inputs = input_context(_workflow_inputs(called), job.get("with"), context)
         inner = self._scan_workflow(target.key, inputs, stack)
         for nested in inner.values():
-            scan.uploads += nested.uploads
-            scan.downloads += nested.downloads
+            scan.take_files(nested)
         exits, entries = _leaving(inner)
-        via = f"workflow {target.key}"
-        scan.exits += [replace(row, job=scan.job, via=via) for row in exits]
-        scan.entries += [replace(row, job=scan.job, via=via) for row in entries]
+        scan.take_rows(exits, entries, f"workflow {target.key}")
 
     def _scan_steps(
         self, steps: Any, context: Context, via: str | None, stack: _Stack, scan: _Scan
@@ -174,14 +226,25 @@ class Engine:
 
     def _scan_local_action(self, step: _Step, context: Context, stack: _Stack, scan: _Scan) -> None:
         """Scan the steps of the local composite action a step uses, unless that would recurse."""
-        if step.local not in self._actions:
+        action = self._actions.get(step.local) if step.local else None
+        if action is None or action.type is not ActionType.COMPOSITE:
             return
-        reference = Reference(RefKind.ACTION, step.local)
+        reference = Reference(RefKind.ACTION, step.local or "")
         if reference in stack:
             return
-        action = self._actions[step.local]
         inputs = input_context(action.inputs, step.given, context)
-        self._scan_steps(action.runs.get("steps"), inputs, step.local, (*stack, reference), scan)
+        inner = self._scan_action(reference.key, inputs, (*stack, reference))
+        scan.take_files(inner)
+        scan.take_rows(inner.exits, inner.entries, None)
+
+    def _scan_action(self, key: str, inputs: Mapping[str, str], stack: _Stack) -> _Scan:
+        """Scan a composite action's steps once per set of inputs; the rows carry no job."""
+        memo_key = (key, tuple(sorted(inputs.items())))
+        if memo_key not in self._action_memo:
+            scan = _Scan("")
+            self._scan_steps(self._actions[key].runs.get("steps"), inputs, key, stack, scan)
+            self._action_memo[memo_key] = scan
+        return self._action_memo[memo_key]
 
 
 def to_str(value: Any) -> str:
@@ -290,34 +353,56 @@ def _leaving(scans: Mapping[str, _Scan]) -> tuple[list[Handoff], list[Handoff]]:
             consumed = row.kind == HandoffKind.RUN_ARTIFACT and _is_consumed(row.name, downloads)
             if not consumed and row not in exits:
                 exits.append(row)
-        entries += [row for row in scan.entries if row not in entries]
+        for row in scan.entries:
+            if row not in entries:
+                entries.append(row)
     return exits, entries
 
 
 def _edges(workflow: Workflow, scans: Mapping[str, _Scan]) -> list[Edge]:
-    """Link each job to the jobs it `needs` when it downloads their artifacts or reads outputs."""
+    """Link each job to the jobs it depends on when it downloads their artifacts or reads outputs.
+
+    An artifact can come from any job the consumer waits for, directly or through others; only the
+    outputs of the jobs it lists in `needs` are readable.
+    """
     edges = []
     for job_id, job in workflow.jobs.items():
-        for need in _needs(job):
-            if need not in scans:
-                continue
+        direct = set(_needs(job))
+        for producer in sorted(_ancestors(workflow, job_id)):
             files = sorted(
                 {
                     name
-                    for name in scans[need].uploads
+                    for name in scans[producer].uploads
                     if _is_consumed(name, scans[job_id].downloads)
                 }
             )
-            values = _used_outputs(job, need)
+            values = _used_outputs(job, producer) if producer in direct else []
             if files or values:
-                edges.append(Edge(need, job_id, tuple(files), tuple(values)))
+                edges.append(Edge(producer, job_id, tuple(files), tuple(values)))
     return edges
 
 
+def _ancestors(workflow: Workflow, job_id: str) -> set[str]:
+    """Return the jobs `job_id` waits for, through `needs` of any depth, except itself."""
+    found: set[str] = set()
+    pending = [job_id]
+    while pending:
+        for need in _needs(workflow.jobs[pending.pop()]):
+            if need in workflow.jobs and need not in found:
+                found.add(need)
+                pending.append(need)
+    found.discard(job_id)
+    return found
+
+
 def _needs(job: YamlMapping) -> list[str]:
-    """Return the sorted `needs` of a job, given as one name or a list."""
+    """Return the sorted `needs` of a job, given as one name or a list; other items are ignored."""
     needs = job.get("needs")
-    return sorted([needs] if isinstance(needs, str) else (needs or []))
+    if isinstance(needs, str):
+        return [needs]
+    if isinstance(needs, list):
+        return sorted({item for item in needs if isinstance(item, str)})
+    return []
 
 
 def _workflow_inputs(workflow: Workflow) -> Any:

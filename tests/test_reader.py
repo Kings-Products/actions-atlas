@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest import mock
 
 from actions_atlas import (
     Edge,
@@ -9,6 +10,7 @@ from actions_atlas import (
     SkippedKind,
     read_repository,
 )
+from actions_atlas._handoffs import Engine
 from helpers import FIXTURES, RepoCase
 
 
@@ -119,6 +121,34 @@ class ReadRepositoryTests(RepoCase):
         model = self.read({"action.yml": "runs: {using: node20}\n"})
 
         self.assertEqual((model.version, model.ref), (None, None))
+
+    def test_a_fixture_folder_inside_another_repository_does_not_report_that_repository(self):
+        model = read_repository(FIXTURES / "full")
+
+        self.assertEqual((model.repository, model.version, model.ref), (None, None, None))
+
+    def test_a_workflow_whose_handoffs_fail_unexpectedly_is_skipped_and_the_rest_is_read(self):
+        original = Engine._scan_job
+
+        def scan_job(engine, job_id, *args):
+            if job_id == "bad":
+                raise RuntimeError("boom")
+            return original(engine, job_id, *args)
+
+        with mock.patch.object(Engine, "_scan_job", scan_job):
+            model = self.read(
+                {
+                    ".github/workflows/a.yml": "on: push\njobs:\n  ok: {runs-on: x}\n",
+                    ".github/workflows/b.yml": "on: push\njobs:\n  bad: {runs-on: x}\n",
+                    ".github/workflows/c.yml": "on: push\njobs:\n  call:\n    uses: ./.github/workflows/b.yml\n",
+                }
+            )
+
+        self.assertEqual(list(model.workflows), ["a", "c"])
+        self.assertEqual(
+            [(s.path, s.kind, s.reason) for s in model.skipped],
+            [(".github/workflows/b.yml", SkippedKind.WORKFLOW, "unexpected RuntimeError: boom")],
+        )
 
     def test_the_given_repository_name_is_kept_as_written(self):
         model = self.read({}, repository="Own/Repo")

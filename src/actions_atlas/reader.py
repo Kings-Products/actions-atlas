@@ -4,10 +4,10 @@ from pathlib import Path, PurePosixPath
 
 from . import _gitinfo
 from ._discovery import discover
-from ._handoffs import Engine
+from ._handoffs import Engine, ScanError
 from ._references import Resolver, build_used_by
-from ._rules import find_config, load_rules
-from .model import Action, Model
+from ._rules import Rule, find_config, load_rules
+from .model import Action, Model, Skipped, SkippedKind, Workflow
 
 
 def read_repository(root: Path, repository: str | None = None, config: Path | None = None) -> Model:
@@ -28,20 +28,43 @@ def read_repository(root: Path, repository: str | None = None, config: Path | No
     root = root.resolve()
     found = discover(root)
     repository = repository or _gitinfo.repository_name(root)
-    resolver = Resolver(repository, _action_dirs(found.actions), set(found.workflows))
     rules = load_rules(config or find_config(root))
-    engine = Engine(found.actions, found.workflows, resolver, rules)
-    for key, workflow in found.workflows.items():
-        workflow.handoffs = engine.handoffs(key)
+    workflows, skipped = dict(found.workflows), list(found.skipped)
+    resolver = _attach_handoffs(found.actions, workflows, skipped, repository, rules)
     return Model(
         repository=repository,
         version=_gitinfo.latest_version(root),
         ref=_gitinfo.commit_sha(root),
         actions=found.actions,
-        workflows=found.workflows,
-        used_by=build_used_by(resolver, found.actions, found.workflows),
-        skipped=found.skipped,
+        workflows=workflows,
+        used_by=build_used_by(resolver, found.actions, workflows),
+        skipped=skipped,
     )
+
+
+def _attach_handoffs(
+    actions: dict[str, Action],
+    workflows: dict[str, Workflow],
+    skipped: list[Skipped],
+    repository: str | None,
+    rules: tuple[Rule, ...],
+) -> Resolver:
+    """Compute the handoffs of every workflow, moving one that cannot be read to `skipped`.
+
+    Returns:
+        The resolver built for the workflows that remain.
+    """
+    while True:
+        resolver = Resolver(repository, _action_dirs(actions), set(workflows))
+        engine = Engine(actions, workflows, resolver, rules)
+        try:
+            for key, workflow in workflows.items():
+                workflow.handoffs = engine.handoffs(key)
+        except ScanError as error:
+            broken = workflows.pop(error.key)
+            skipped.append(Skipped(broken.source, SkippedKind.WORKFLOW, str(error)))
+        else:
+            return resolver
 
 
 def _action_dirs(actions: dict[str, Action]) -> dict[str, str]:
