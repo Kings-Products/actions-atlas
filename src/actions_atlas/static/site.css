@@ -167,7 +167,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .title { margin: 0; font: 600 var(--fs-title)/var(--lh-title) var(--font-mono); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .title .prefix { color: var(--text-3); font-weight: 500; }
 .title.is-dep .name { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--text-3); }
-.abstract { margin: var(--s4) 0 0; font-size: var(--fs-abstract); line-height: var(--lh-abstract); color: var(--text-2); }
+.abstract { margin: var(--s4) 0 0; overflow-wrap: anywhere; font-size: var(--fs-abstract); line-height: var(--lh-abstract); color: var(--text-2); }
 .abstract p { margin: 0 0 var(--s3); }
 .abstract p:last-child { margin-bottom: 0; }
 .abstract code, .pdesc code, .section-note code { padding: 1px 4px; border-radius: 3px; background: var(--bg-muted); color: var(--text); font: .875em var(--font-mono); }
@@ -234,7 +234,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .pname a:hover { color: var(--accent); text-decoration: underline; }
 .pval { font: var(--fs-small)/var(--lh-small) var(--font-mono); color: var(--text-2); overflow-wrap: anywhere; }
 .pval code { padding: 1px 4px; border-radius: 3px; background: var(--bg-muted); color: var(--text); }
-.pdesc { grid-column: 1 / -1; margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-2); }
+.pdesc { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-2); }
 .subhead { display: flex; gap: var(--s2); align-items: baseline; padding: var(--s4) 0 var(--s2); border-bottom: 1px solid var(--border-strong); font: 600 var(--fs-small)/var(--lh-caption) var(--font-ui); color: var(--text-2); }
 .subhead .count { font-weight: 400; }
 .perm { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -453,7 +453,8 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
   .search-box .kbd { display: none; }
   .cat-row { grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s3) var(--s2); }
   .cat-desc { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .cat-marks { justify-content: flex-start; }
+  .cat-marks { justify-content: flex-start; flex-wrap: wrap; }
+  .cat-marks .tag, .pline .tag { height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
   .code pre { white-space: pre; overflow-wrap: normal; }
   .code-head { flex-wrap: wrap; gap: var(--s2); }
   .ptable-head { display: none; }

@@ -157,6 +157,16 @@ out.writes = writes;
 out.label = buttons[0].querySelector('.label').textContent;
 """
 
+NARROW = r"""
+const frame = document.createElement('iframe');
+frame.style.cssText = 'width:390px;height:800px;border:0';
+document.body.appendChild(frame);
+await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
+await wait(400);
+out.width = frame.clientWidth;
+out.scroll = frame.contentDocument.documentElement.scrollWidth;
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
@@ -175,6 +185,17 @@ class BrowserSmokeTests(unittest.TestCase):
         files["actions/blk/action.yml"] = (
             "name: blk\ninputs:\n  script:\n    required: true\n    default: |\n"
             "      first\n      second\nruns: {using: composite, steps: []}\n"
+        )
+        url = "https://example.test/" + "a" * 200
+        files["actions/narrow/action.yml"] = (
+            f"name: narrow\ndescription: See {url}\n"
+            f"inputs:\n  token:\n    description: Create one at {url}\n"
+            f"  an-input-with-a-really-long-name-{'x' * 40}: {{description: d}}\n"
+            "runs: {using: composite, steps: []}\n"
+        )
+        files[".github/workflows/narrow.yml"] = (
+            f"name: narrow\non:\n  workflow_call:\n    inputs:\n      u: {{description: 'see {url}'}}\n"
+            f"  workflow_dispatch:\n  pull_request_target:\njobs:\n  a: {{runs-on: ubuntu-latest, steps: []}}\n"
         )
         for number in range(80):
             files[f"actions/many/a{number:02d}/action.yml"] = (
@@ -221,6 +242,14 @@ class BrowserSmokeTests(unittest.TestCase):
         result = self.run_script("index.html", CATALOG)
 
         self.assertEqual(result["marked"], ["tag", "Creates", "tag"])
+
+    def test_no_page_is_wider_than_the_phone_even_with_long_urls_and_names(self):
+        for page in ("index.html", "actions/narrow.html", "workflows/narrow.html"):
+            with self.subTest(page=page):
+                result = self.run_script(page, NARROW)
+
+                self.assertEqual(result["width"], 390)
+                self.assertLessEqual(result["scroll"], 390)
 
     def test_one_missing_word_is_enough_to_hide_a_row(self):
         result = self.run_script("index.html", CATALOG)
