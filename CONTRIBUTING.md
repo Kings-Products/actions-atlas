@@ -58,7 +58,7 @@ That is the ruff version CI uses, the default of `python-module-ci` in
 | Workflows | No inline script logic in workflow YAML |
 
 The full standards, the module layout and the design rules are in
-[CLAUDE.md](./CLAUDE.md#code-standards).
+[AGENTS.md](./AGENTS.md#code-standards).
 
 ## Documentation
 
