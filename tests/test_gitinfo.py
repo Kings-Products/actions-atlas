@@ -51,6 +51,31 @@ class GitFactsTests(unittest.TestCase):
 
         self.assertEqual(facts, (None, None, None))
 
+    def test_a_folder_inside_a_repository_has_no_facts(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "tag", "1.0.0")
+        git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
+        inner = self.repo / "inner"
+        inner.mkdir()
+
+        facts = (
+            gitinfo.repository_name(inner),
+            gitinfo.commit_sha(inner),
+            gitinfo.latest_version(inner),
+        )
+
+        self.assertEqual(facts, (None, None, None))
+
+    def test_a_repository_reached_through_a_symlink_still_has_its_facts(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        link = self.repo.parent / f"{self.repo.name}-link"
+        link.symlink_to(self.repo)
+        self.addCleanup(link.unlink)
+
+        self.assertEqual(len(gitinfo.commit_sha(link) or ""), 40)
+
     def test_a_repository_without_commits_has_no_ref(self):
         git(self.repo, "init", "-q")
 
@@ -64,7 +89,7 @@ class GitFactsTests(unittest.TestCase):
     def test_the_version_is_the_highest_tag_reachable_from_head(self):
         git(self.repo, "init", "-q")
         self.commit("a")
-        for tag in ("v1.2.0", "1.10.0", "v1.9.9", "v2", "v3.0.0-dev.1", "release"):
+        for tag in ("0.5.0", "v1.2.0", "1.10.0", "v1.9.9", "v2", "v3.0.0-dev.1", "release"):
             git(self.repo, "tag", tag)
         self.commit("b")
         git(self.repo, "tag", "v9.0.0")

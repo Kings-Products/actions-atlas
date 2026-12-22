@@ -1,4 +1,8 @@
-"""Facts read from the git repository of a folder; every function tolerates a plain folder."""
+"""Facts read from the git repository a folder is the root of.
+
+Every function tolerates a plain folder. A folder inside a repository, but not its root, has no
+facts: they would describe the enclosing repository, not the folder.
+"""
 
 import re
 import subprocess
@@ -17,18 +21,18 @@ def parse_remote(url: str) -> str | None:
 
 def repository_name(repo: Path) -> str | None:
     """Return `owner/name` from the `origin` remote of `repo`, or None."""
-    url = _git(repo, "remote", "get-url", "origin")
+    url = _git_at_root(repo, "remote", "get-url", "origin")
     return parse_remote(url) if url else None
 
 
 def commit_sha(repo: Path) -> str | None:
     """Return the commit SHA of HEAD, or None when there is none."""
-    return _git(repo, "rev-parse", "HEAD") or None
+    return _git_at_root(repo, "rev-parse", "HEAD") or None
 
 
 def latest_version(repo: Path) -> str | None:
     """Return the highest `X.Y.Z` or `vX.Y.Z` tag reachable from HEAD, as written in the tag."""
-    tags = _git(repo, "tag", "--merged", "HEAD")
+    tags = _git_at_root(repo, "tag", "--merged", "HEAD")
     if not tags:
         return None
     versions = [
@@ -37,6 +41,18 @@ def latest_version(repo: Path) -> str | None:
         if (found := _VERSION_TAG.match(tag))
     ]
     return max(versions)[1] if versions else None
+
+
+def _git_at_root(repo: Path, *args: str) -> str | None:
+    """Run git in `repo` only when `repo` is the top folder of its working tree.
+
+    Git looks for a repository in the parents of a folder; this does not, so a folder inside a
+    repository does not report that repository's facts. The top folder holds `.git` (a folder, or
+    a file for a worktree or a submodule).
+    """
+    if not (repo / ".git").exists():
+        return None
+    return _git(repo, *args)
 
 
 def _git(repo: Path, *args: str) -> str | None:
