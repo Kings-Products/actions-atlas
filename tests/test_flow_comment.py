@@ -574,8 +574,14 @@ class ResolveBaseTests(unittest.TestCase):
             fc.resolve_base(self.repo, "", pull_of(self.sha(), base_sha="0" * 40))
 
     def test_git_failures_show_gits_own_message(self):
+        # A CI runner's own configuration may trust every folder.
+        other_owner = {
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
         with (
-            mock.patch.dict(os.environ, {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}),
+            mock.patch.dict(os.environ, other_owner),
             contextlib.redirect_stdout(io.StringIO()) as log,
             self.assertRaisesRegex(RuntimeError, "dubious ownership"),
         ):
