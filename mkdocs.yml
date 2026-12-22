@@ -1,0 +1,75 @@
+site_name: Actions Atlas
+site_description: Reference documentation generated from a GitHub Actions repository.
+site_url: https://kings-products.github.io/actions-atlas/
+repo_url: https://github.com/Kings-Products/actions-atlas
+repo_name: Kings-Products/actions-atlas
+docs_dir: docs
+site_dir: build/docs-site
+
+theme:
+  language: en
+  font: false
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/sun
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/moon
+        name: Switch to light mode
+
+extra_css:
+  - assets/docs.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Features:
+      - What is read: features/index.md
+      - Shared and repository workflows: features/shared-workflows.md
+      - Requirements: features/requirements.md
+      - Handoffs: features/handoffs.md
+      - Styles and embedding: features/styles.md
+  - Actions:
+      - flow-comment: actions/flow-comment.md
+      - The flow command: actions/flow.md
+  - Reference:
+      - Command line: reference/cli.md
+      - Configuration file: reference/configuration.md
+      - JSON model: reference/model.md
+      - Output folder: reference/output.md
+      - Coverage file: reference/coverage.md

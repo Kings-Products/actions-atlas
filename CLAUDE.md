@@ -57,6 +57,20 @@ inline `style=` except computed custom properties, and no inline script beyond t
 Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
 Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.
 
+## Documentation
+
+| Path | Holds |
+|---|---|
+| `docs/` | The documentation site in Markdown, the one home of user documentation; `docs/logo.svg` is also the README logo |
+| `mkdocs.yml` | Zensical configuration and navigation; every page is listed in `nav` |
+| `docs/assets/` | `docs.css` (accent colours of `static/site.css`) and `favicon.svg`, a copy of `static/favicon.svg` |
+| `README.md` | Short entry point that links to the site |
+| `CONTRIBUTING.md` | Setup, tests, docs build, pull requests and releases, for contributors |
+
+A change of behaviour updates its page in the same PR. `tests/test_docs.py` checks the navigation, the
+links, the CLI options and the `flow-comment` inputs against the code; the artifact matching rules in
+`docs/features/handoffs.md` mirror the docstring of `_flow.py` and are not checked.
+
 ## Code standards
 
 - Docstrings: Google style, English, on every public module, class, function and method (one-line
@@ -96,6 +110,8 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
 - Install: `pip install -e . ruff`
 - Tests (same as CI): `python -m unittest discover -s tests`
 - Lint: `ruff check . && ruff format --check .` (the CI pins the ruff version)
+- Docs: `pip install -e '.[docs]'`, then `zensical serve` to preview, or `zensical build --clean --strict`
+  (output in `build/docs-site`) followed by `python -m unittest discover -s tests -p test_docs.py`
 
 ## Rules
 

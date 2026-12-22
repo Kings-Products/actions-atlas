@@ -1,8 +1,9 @@
 name: main
 
-# Delivery graph on every push to main: ci -> release, both inside python-module-release. The release
-# type comes from the squash commit subject (the PR title); with none, the run ends green without a
-# release. The wheel and sdist are built from the new tag and attached to the GitHub Release.
+# Delivery graph on every push to main: ci -> release, both inside python-module-release, then deploy.
+# The release type comes from the squash commit subject (the PR title); with none, the run ends green
+# without a release. The wheel and sdist are built from the new tag and attached to the GitHub Release,
+# and the documentation site is built from the same tag.
 # No PyPI deploy yet: that job would have to live here, see the KingsActions README.
 
 on:
@@ -25,3 +26,29 @@ jobs:
       build-check: true
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
+
+  site:
+    name: deploy / site
+    needs: release
+    if: ${{ needs.release.outputs.released == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page-url }}
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      - id: site
+        name: Publish the documentation
+        uses: Kings-Platform/KingsActions/actions/site-publish@v2
+        with:
+          tag: ${{ needs.release.outputs.tag }}
+          install: "-e '.[docs]'"
+          command: zensical build --clean --strict && python -m unittest discover -s tests -p test_docs.py
+          site-dir: build/docs-site
