@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -123,9 +124,33 @@ class BaseFilesTests(unittest.TestCase):
 
         names = list(self.names())
 
-        self.assertIn("�.yml", names)
+        self.assertIn("\\xff.yml", names)
         for name in names:
             name.encode("utf-8")
+
+    def add_names(self, *raw_names: bytes) -> None:
+        """Commit a blob under names the file system of this machine may refuse."""
+        self.commit({f"{WORKFLOWS}/a.yml": "x: 1\n"})
+        blob = git_out(self.repo, "rev-parse", f"HEAD:{WORKFLOWS}/a.yml").encode()
+        for name in raw_names:
+            entry = b"100644," + blob + b"," + WORKFLOWS.encode() + b"/" + name
+            git(self.repo, "update-index", "--add", "--cacheinfo", entry)
+        git(self.repo, "commit", "-q", "-m", "odd")
+
+    def test_names_that_differ_only_in_bytes_that_are_not_utf8_stay_apart(self):
+        self.add_names(b"\xfe.yml", b"\xff.yml")
+
+        names = sorted(self.names())
+
+        self.assertEqual(names, ["\\xfe.yml", "\\xff.yml", "a.yml"])
+
+    def test_names_are_read_as_utf8_whatever_the_file_system_encoding_is(self):
+        self.add_names("\u00e9.yml".encode())
+
+        with mock.patch.object(os, "fsdecode", lambda raw: raw.decode("cp1252")):
+            names = sorted(self.names())
+
+        self.assertEqual(names, ["a.yml", "\u00e9.yml"])
 
     def test_nothing_from_the_repository_runs(self):
         marker = self.tmp / "ran"

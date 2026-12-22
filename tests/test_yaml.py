@@ -205,5 +205,15 @@ class JsonableTests(unittest.TestCase):
         json.dumps(jsonable({1: datetime.date(2024, 1, 2), "k": {b"x"}}))
 
 
+class HugeIntegerTests(unittest.TestCase):
+    def test_an_integer_too_long_to_be_written_is_a_parse_error_in_every_base(self):
+        for text in ("9" * 5000, "0x" + "f" * 5000, "0o" + "7" * 6000):
+            with self.subTest(text[:2]), self.assertRaisesRegex(ParseError, "unreadable"):
+                load_yaml(f"a: {text}")
+
+    def test_a_large_hex_integer_within_the_limit_is_still_a_number(self):
+        self.assertEqual(load_yaml("a: 0x" + "f" * 100), {"a": 16**100 - 1})
+
+
 if __name__ == "__main__":
     unittest.main()

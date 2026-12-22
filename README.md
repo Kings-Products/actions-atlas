@@ -373,9 +373,9 @@ own, keyed by its whole name: `a.yml` and `a.yaml` are two workflows.
 | A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `inputs`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
 
 Formatting and comments are not changes. Values are compared by a fingerprint that tells `true` from `1`
-and `1` from `"1"`; it walks the values without rendering them and hashes a long text once however many
-aliases repeat it, so time is bounded by the 500,000 values the YAML reader allows and memory by the
-nesting depth.
+and `1` from `"1"`. It feeds a hash value by value, without rendering the whole tree as text, and a text
+over 64 characters is hashed once per fingerprint however many aliases repeat it, so the work follows the
+number of values, which the YAML reader caps at 500,000.
 Steps are paired between the two versions by identical content first (in order: the common start and
 end, then the longest common run, then a greedy pairing past a size cap), then by `id`, `name`, action
 without its version, and last by position among what is left (only between steps of the same kind), so

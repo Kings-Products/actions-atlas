@@ -5,9 +5,10 @@ from git objects (`_gitsnapshot`); both give the same kind of list, with the sam
 files only (no symlink), a size cap per file and in total, parsed by workflow discovery alone.
 """
 
+import os
 import stat
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from ._discovery import WORKFLOW_SUFFIXES, parse_workflow
 from ._references import WORKFLOWS_DIR
@@ -38,12 +39,17 @@ class Side:
     """File name to the reason it could not be read."""
 
 
-def clean_name(name: str) -> str:
-    """Make a file name printable, the same way whichever side it was read from.
+def file_name(raw: bytes) -> str:
+    r"""Decode the bytes of a file name, keeping names that differ in any byte apart.
 
-    The working tree gives a name whose undecodable bytes are lone surrogates, git gives bytes: both
-    end as the same text, with U+FFFD for each byte that is not UTF-8.
+    Git paths are UTF-8 by convention, on every system. A byte that is not is written `\xNN`, and
+    a backslash of the name is doubled so that it cannot pass for one.
     """
+    return raw.replace(b"\\", b"\\\\").decode("utf-8", errors="backslashreplace")
+
+
+def clean_name(name: str) -> str:
+    """Make any text printable: U+FFFD for each lone surrogate or undecodable byte."""
     try:
         raw = name.encode("utf-8", errors="surrogateescape")
     except UnicodeEncodeError:
@@ -53,7 +59,7 @@ def clean_name(name: str) -> str:
 
 def is_workflow_name(name: str) -> bool:
     """Whether a file name in `.github/workflows` is a workflow file."""
-    return Path(name).suffix in WORKFLOW_SUFFIXES
+    return PurePosixPath(name).suffix in WORKFLOW_SUFFIXES
 
 
 def within_limits(sizes: list[tuple[str, int]]) -> dict[str, str]:
@@ -77,21 +83,22 @@ def working_files(repo: Path) -> list[WorkflowFile]:
     folder = repo / WORKFLOWS_DIR
     if (repo / ".github").is_symlink() or folder.is_symlink() or not folder.is_dir():
         return []
-    sizes = {}
+    sizes, paths = {}, {}
     for path in folder.iterdir():
         info = path.lstat()
-        if stat.S_ISREG(info.st_mode) and is_workflow_name(path.name):
-            sizes[path.name] = info.st_size
+        name = file_name(os.fsencode(path.name))
+        if stat.S_ISREG(info.st_mode) and is_workflow_name(name):
+            sizes[name], paths[name] = info.st_size, path
     refused = within_limits(list(sizes.items()))
     files = []
     for name in sorted(sizes):
         if name in refused:
-            files.append(WorkflowFile(clean_name(name), None, refused[name]))
+            files.append(WorkflowFile(name, None, refused[name]))
             continue
         try:
-            files.append(WorkflowFile(clean_name(name), (folder / name).read_bytes()))
+            files.append(WorkflowFile(name, paths[name].read_bytes()))
         except OSError as error:
-            files.append(WorkflowFile(clean_name(name), None, f"unreadable: {error.strerror}"))
+            files.append(WorkflowFile(name, None, f"unreadable: {error.strerror}"))
     return files
 
 

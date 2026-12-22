@@ -139,6 +139,32 @@ class FlowTests(unittest.TestCase):
             "actions-atlas: could not read .github/workflows/w.yml: head: invalid YAML", err
         )
 
+    def test_flow_reports_a_broken_replacement_as_unreadable_and_not_as_a_removal(self):
+        (self.repo / ".github" / "workflows" / "w.yml").unlink()
+        (self.repo / ".github" / "workflows" / "w.yaml").write_text("jobs: [\n", encoding="utf-8")
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("could not be read", out)
+        self.assertIn("renamed from `.github/workflows/w.yml`", out)
+        self.assertNotIn("removed", out)
+
+    def test_every_command_takes_a_huge_integer_as_an_unreadable_file(self):
+        huge = "0x" + "f" * 5000
+        self.write(f"jobs:\n  b:\n    runs-on: x\n    timeout-minutes: {huge}\n")
+        repo, site = str(self.repo), str(self.repo.parent / "site")
+
+        for args in (
+            ("flow", repo, "--base", "HEAD"),
+            ("inspect", repo),
+            ("build", repo, "-o", site),
+        ):
+            with self.subTest(args[0]):
+                code, _, _ = run(*args)
+
+                self.assertEqual(code, 0)
+
     def test_flow_reads_the_head_through_no_symlink(self):
         outside = self.repo.parent / "outside.yml"
         outside.write_text("on: push\njobs:\n  z: {runs-on: x}\n", encoding="utf-8")

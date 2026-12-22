@@ -11,7 +11,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
 
 from ._flowfiles import Side
@@ -207,15 +207,18 @@ def diff_sides(base: Side, head: Side) -> list[WorkflowDiff]:
     A workflow only in the head is added, one only in the base is removed, and one in both is
     listed when a job, the triggers, a workflow-level key or the file name changed. A file that
     cannot be read on either side is listed as unreadable and never compared. A file that was
-    renamed with the same content is one entry, not a removal and an addition.
+    renamed with the same content is one entry, not a removal and an addition; so is a workflow
+    replaced by an unreadable file of the same stem, which is listed as unreadable only.
     """
     bad = base.unreadable.keys() | head.unreadable.keys()
     old = {key: wf for key, wf in base.workflows.items() if key not in bad}
     new = {key: wf for key, wf in head.workflows.items() if key not in bad}
     renames = _renames(old, new)
-    diffs = [_unreadable(name, base, head) for name in sorted(bad)]
+    replaced = _replaced_by_unreadable(old.keys() - new.keys() - set(renames.values()), base, head)
+    diffs = [_unreadable(name, base, head, replaced.get(name)) for name in sorted(bad)]
+    moved = {*renames.values(), *replaced.values()}
     for key in sorted(old.keys() | new.keys()):
-        if key in renames.values():
+        if key in moved:
             continue
         was = old.get(renames[key]) if key in renames else old.get(key)
         diff = _diff_workflow(key, was, new.get(key))
@@ -238,25 +241,46 @@ def _renames(old: dict[str, Workflow], new: dict[str, Workflow]) -> dict[str, st
     for key in sorted(new.keys() - old.keys()):
         if candidates := by_content.get(_signature(new[key])):
             renames[key] = candidates.pop(0)
-    left = {Path(key).stem: key for key in gone if key not in renames.values()}
+    left = {PurePosixPath(key).stem: key for key in gone if key not in renames.values()}
     for key in sorted(new.keys() - old.keys() - renames.keys()):
-        if Path(key).stem in left:
-            renames[key] = left.pop(Path(key).stem)
+        if PurePosixPath(key).stem in left:
+            renames[key] = left.pop(PurePosixPath(key).stem)
     return renames
+
+
+def _replaced_by_unreadable(gone: set[str], base: Side, head: Side) -> dict[str, str]:
+    """Pair each unreadable file that only the head has with a gone workflow of the same stem."""
+    by_stem = {PurePosixPath(key).stem: key for key in sorted(gone)}
+    added = head.unreadable.keys() - base.workflows.keys() - base.unreadable.keys()
+    return {
+        name: by_stem.pop(stem)
+        for name in sorted(added)
+        if (stem := PurePosixPath(name).stem) in by_stem
+    }
 
 
 def _signature(workflow: Workflow) -> bytes:
     return _digest([workflow.name, _events(workflow.on), workflow.jobs, workflow.settings])
 
 
-def _unreadable(name: str, base: Side, head: Side) -> WorkflowDiff:
+def _unreadable(name: str, base: Side, head: Side, replaces: str | None) -> WorkflowDiff:
     notes = [
         f"{side}: {side_data.unreadable[name]}"
         for side, side_data in (("base", base), ("head", head))
         if name in side_data.unreadable
     ]
     source = f"{WORKFLOWS_DIR}/{name}"
-    return WorkflowDiff(name, ChangeState.UNREADABLE, name, source, None, (), note="; ".join(notes))
+    renamed_from = f"{WORKFLOWS_DIR}/{replaces}" if replaces else None
+    return WorkflowDiff(
+        name,
+        ChangeState.UNREADABLE,
+        name,
+        source,
+        None,
+        (),
+        renamed_from=renamed_from,
+        note="; ".join(notes),
+    )
 
 
 def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> WorkflowDiff | None:
@@ -283,7 +307,7 @@ def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> Work
     return WorkflowDiff(
         key,
         ChangeState.CHANGED,
-        shown.name or Path(key).stem,
+        shown.name or PurePosixPath(key).stem,
         shown.source,
         shown.on,
         tuple(jobs),
@@ -296,7 +320,7 @@ def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> Work
 def _whole(key: str, workflow: Workflow, state: ChangeState, label: str) -> WorkflowDiff:
     jobs = tuple(JobDiff(job_id, state, (label,), job) for job_id, job in workflow.jobs.items())
     return WorkflowDiff(
-        key, state, workflow.name or Path(key).stem, workflow.source, workflow.on, jobs
+        key, state, workflow.name or PurePosixPath(key).stem, workflow.source, workflow.on, jobs
     )
 
 

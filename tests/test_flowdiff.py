@@ -245,6 +245,19 @@ class UnreadableTests(FlowCase):
             ],
         )
 
+    def test_a_workflow_replaced_by_a_broken_file_of_its_stem_is_not_drawn_as_removed(self):
+        diffs = self.compare({"w.yml": BASE}, {"w.yaml": self.BAD})
+
+        self.assertEqual(
+            [(d.source, d.state, d.renamed_from) for d in diffs],
+            [(".github/workflows/w.yaml", ChangeState.UNREADABLE, ".github/workflows/w.yml")],
+        )
+
+    def test_a_workflow_removed_next_to_a_broken_file_of_another_stem_stays_removed(self):
+        diffs = self.compare({"w.yml": BASE}, {"x.yaml": self.BAD})
+
+        self.assertEqual([d.state for d in diffs], [ChangeState.REMOVED, ChangeState.UNREADABLE])
+
     def test_readable_files_are_still_compared(self):
         diffs = self.compare(
             {"w.yml": BASE, "x.yml": BASE}, {"w.yml": self.BAD, "x.yml": BASE.replace("make", "m")}

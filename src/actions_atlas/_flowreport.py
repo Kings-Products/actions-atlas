@@ -57,7 +57,9 @@ _STATE_WORDS = {
 
 
 def _state_word(diff: WorkflowDiff) -> str:
-    return "renamed" if diff.renamed_from else _STATE_WORDS[diff.state]
+    if diff.renamed_from and diff.state is not ChangeState.UNREADABLE:
+        return "renamed"
+    return _STATE_WORDS[diff.state]
 
 
 def _heading(diff: WorkflowDiff) -> str:
