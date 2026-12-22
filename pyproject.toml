@@ -27,6 +27,7 @@ dependencies = [
 docs = ["zensical==0.1.7"]
 
 [project.urls]
+Documentation = "https://kings-products.github.io/actions-atlas/"
 Repository = "https://github.com/Kings-Products/actions-atlas"
 
 [project.scripts]

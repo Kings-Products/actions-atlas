@@ -1,9 +1,9 @@
 # Actions Atlas
 
-<p align="center"><img width="380" src="./docs/logo.svg" alt="Actions Atlas"/></p>
+<p align="center"><img width="380" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/logo.svg" alt="Actions Atlas"/></p>
 
 ![Language](https://img.shields.io/badge/language-Python-blue?logo=python)
-[![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](./LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE)
 
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
 workflows) and generates a static reference documentation site. It also draws what a pull request
@@ -11,11 +11,11 @@ changes in the workflows.
 
 ## Install
 
-Python 3.11 or newer. There is no release yet, so install from git.
+Python 3.11 or newer.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install git+https://github.com/Kings-Products/actions-atlas
+pip install actions-atlas
 ```
 
 ## Quick start
@@ -56,8 +56,8 @@ Examples: [KingsActions](https://kings-platform.github.io/KingsActions/) and
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/Kings-Products/actions-atlas/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[Apache-2.0](./LICENSE). See [NOTICE](./NOTICE).
+[Apache-2.0](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE). See [NOTICE](https://github.com/Kings-Products/actions-atlas/blob/main/NOTICE).

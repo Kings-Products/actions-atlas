@@ -3,8 +3,7 @@ name: main
 # Delivery graph on every push to main: ci -> release, both inside python-module-release, then deploy.
 # The release type comes from the squash commit subject (the PR title); with none, the run ends green
 # without a release. The wheel and sdist are built from the new tag and attached to the GitHub Release,
-# and the documentation site is built from the same tag.
-# No PyPI deploy yet: that job would have to live here, see the KingsActions README.
+# published on PyPI, and the documentation site is built from the same tag.
 
 on:
   push:
@@ -27,7 +26,35 @@ jobs:
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
-  deploy:
+  # Trusted publishing: PyPI accepts the token of this file and environment, so no secret is kept. It
+  # cannot run in a reusable workflow.
+  pypi:
+    name: deploy / pypi
+    needs: release
+    if: ${{ needs.release.outputs.released == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/actions-atlas/${{ needs.release.outputs.version }}/
+    concurrency:
+      group: pypi-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Download the wheel and sdist
+        uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist
+
+      - name: Publish on PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          # A re-run must not fail on a version that is already there.
+          skip-existing: true
+
+  site:
     name: deploy
     needs: release
     if: ${{ needs.release.outputs.released == 'true' }}
