@@ -2,7 +2,7 @@ import textwrap
 import unittest
 
 from actions_atlas import ConfigError, Edge, Handoff, HandoffKind
-from actions_atlas._handoffs import _needs, input_context, iter_strings, resolve_inputs, to_str
+from actions_atlas._handoffs import input_context, resolve_inputs
 from helpers import RepoCase, action
 
 UPLOAD = "      - uses: actions/upload-artifact@v4\n        with:\n          name: {name}\n"
@@ -15,17 +15,6 @@ def job(name: str, steps: str = "", head: str = "") -> str:
 
 def wf(*jobs: str) -> str:
     return "on: push\njobs:\n" + "".join(jobs)
-
-
-class ToStrTests(unittest.TestCase):
-    def test_no_value_is_empty(self):
-        self.assertEqual(to_str(None), "")
-
-    def test_booleans_are_lower_case(self):
-        self.assertEqual((to_str(True), to_str(False)), ("true", "false"))
-
-    def test_other_values_are_their_text(self):
-        self.assertEqual((to_str(3), to_str("x")), ("3", "x"))
 
 
 class ResolveInputsTests(unittest.TestCase):
@@ -61,13 +50,6 @@ class InputContextTests(unittest.TestCase):
 
     def test_malformed_specs_give_no_inputs(self):
         self.assertEqual(input_context("x", {"a": 1}, None), {})
-
-
-class IterStringsTests(unittest.TestCase):
-    def test_strings_are_found_at_any_depth(self):
-        value = {"a": "1", "b": ["2", {"c": "3"}], "d": 4}
-
-        self.assertEqual(list(iter_strings(value)), ["1", "2", "3"])
 
 
 class EdgeTests(RepoCase):
@@ -1314,17 +1296,6 @@ class CaseInsensitiveNamesTests(RepoCase):
                 self.assertEqual(
                     [row.name for row in model.workflows["w"].handoffs.exits], ["dist"]
                 )
-
-
-class NeedsListTests(unittest.TestCase):
-    def test_the_needs_of_a_job_are_sorted_and_listed_once(self):
-        self.assertEqual(_needs({"needs": ["b", "a", "b"]}), ["a", "b"])
-
-    def test_a_single_need_is_a_list_of_one(self):
-        self.assertEqual(_needs({"needs": "a"}), ["a"])
-
-    def test_no_needs_is_an_empty_list(self):
-        self.assertEqual(_needs({}), [])
 
 
 class RuleInputTests(RepoCase):

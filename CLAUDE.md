@@ -16,7 +16,8 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 | `_yaml.py` | YAML 1.2 loading (`ParseError`) and conversion to JSON-safe values |
 | `_comments.py` | The description a workflow author wrote as a leading `#` comment |
 | `_references.py` | Resolves `uses` to local actions and workflows; `used_by` |
-| `_handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
+| `_handoffs.py` | Scans jobs, steps, composite actions and called workflows into per-job uploads, downloads, exits and entries |
+| `_flow.py` | Decides which downloads take which uploads (`needs` order, tracing of names) and builds a workflow's edges, exits and entries |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref` and the repository name from git |
