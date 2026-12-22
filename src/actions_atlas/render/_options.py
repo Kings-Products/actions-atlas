@@ -36,6 +36,8 @@ class SiteOptions:
         embed: Render pages without the sidebar and the theme toggle.
         base_url: Prefix for every internal link and asset, for hosts serving the site elsewhere.
         site_name: Name shown in the sidebar and the catalog; derived from the repository when None.
+        tags: Tags of the repository; a `vN` ref is written only when the tag `vN` is among them.
+        source_links: Link to the source files on GitHub; off when the remote is on another host.
     """
 
     ref: str | None = None
@@ -45,6 +47,8 @@ class SiteOptions:
     embed: bool = False
     base_url: str | None = None
     site_name: str | None = None
+    tags: frozenset[str] = frozenset()
+    source_links: bool = True
 
 
 def resolve_ref(model: Model, options: SiteOptions) -> str:
@@ -55,13 +59,14 @@ def resolve_ref(model: Model, options: SiteOptions) -> str:
         options: Build options; `ref` wins when set.
 
     Returns:
-        `vN` for a `vN.x.y` version, the tag itself for other versions, then the default branch.
+        `vN` for a `vN.x.y` version when the tag `vN` exists, the version tag itself otherwise,
+        then the default branch when there is no version.
     """
     if options.ref:
         return options.ref
     if model.version:
         major = _MAJOR_TAG.match(model.version)
-        return major.group(1) if major else model.version
+        return major.group(1) if major and major.group(1) in options.tags else model.version
     return options.default_branch or DEFAULT_BRANCH
 
 

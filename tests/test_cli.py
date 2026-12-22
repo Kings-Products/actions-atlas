@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,14 @@ class VersionTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertEqual(out.strip(), f"actions-atlas {__version__}")
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+    )
 
 
 class BuildTests(unittest.TestCase):
@@ -144,6 +153,136 @@ class BuildTests(unittest.TestCase):
 
         self.assertEqual(code, USAGE_EXIT_CODE)
         self.assertIn("assets is a symbolic link", err)
+
+    def test_build_names_every_skipped_file_and_its_reason_on_stderr(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, 0)
+        self.assertIn("actions-atlas: skipped .github/workflows/bad.yml:", err)
+        self.assertIn("actions-atlas: skipped actions/noruns/action.yml:", err)
+
+    def page(self, path: str) -> str:
+        return (self.out / path).read_text(encoding="utf-8")
+
+    def repository_with_git(
+        self, remote: str, *tags: str, default_branch: str | None = None
+    ) -> Path:
+        repo = self.copy_of_the_fixture()
+        git(repo, "init", "-q")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "x")
+        git(repo, "remote", "add", "origin", remote)
+        for tag in tags:
+            git(repo, "tag", tag)
+        if default_branch:
+            git(repo, "update-ref", f"refs/remotes/origin/{default_branch}", "HEAD")
+            git(
+                repo,
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                f"refs/remotes/origin/{default_branch}",
+            )
+        return repo
+
+    def test_the_base_url_flag_makes_every_link_and_asset_absolute(self):
+        run(
+            "build",
+            str(FULL),
+            "-o",
+            str(self.out),
+            "--repository",
+            "f/r",
+            "--base-url",
+            "https://docs.test/x",
+        )
+
+        index = self.page("index.html")
+        self.assertIn('href="https://docs.test/x/assets/site.css"', index)
+        self.assertIn('src="https://docs.test/x/assets/site.js"', index)
+        self.assertIn('href="https://docs.test/x/actions/greet.html"', index)
+
+    def test_the_coverage_flag_puts_the_percent_on_the_page_of_the_action(self):
+        coverage = self.out.parent / "coverage.json"
+        coverage.write_text('{"greet": 92}', encoding="utf-8")
+
+        code, _, _ = run("build", str(FULL), "-o", str(self.out), "--coverage", str(coverage))
+
+        self.assertEqual(code, 0)
+        self.assertIn("92%", self.page("actions/greet.html"))
+        self.assertNotIn("92%", self.page("actions/pack.html"))
+
+    def test_a_coverage_key_that_is_not_an_action_is_reported_on_stderr(self):
+        coverage = self.out.parent / "coverage.json"
+        coverage.write_text('{"greet": 92, "ghost": 10}', encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--coverage", str(coverage))
+
+        self.assertEqual(code, 0)
+        self.assertIn("coverage file lists 'ghost', which is not an action", err)
+        self.assertNotIn("'greet'", err)
+
+    def test_the_style_flag_loads_the_file_after_the_default_sheet(self):
+        css = self.out.parent / "theme.css"
+        css.write_text(":root { --accent: red; }", encoding="utf-8")
+
+        run("build", str(FULL), "-o", str(self.out), "--style", str(css))
+
+        self.assertEqual(
+            (self.out / "assets" / "style.css").read_text(), ":root { --accent: red; }"
+        )
+        index = self.page("index.html")
+        self.assertLess(index.index("site.css"), index.index("style.css"))
+
+    def test_a_style_that_does_not_exist_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--style", "nope.css")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nope.css", err)
+
+    def test_the_embed_flag_keeps_the_outline_and_drops_the_theme_button(self):
+        run("build", str(FULL), "-o", str(self.out), "--embed")
+
+        page = self.page("actions/greet.html")
+        self.assertNotIn("data-theme-toggle", page)
+        self.assertIn("On this page", page)
+
+    def test_the_default_branch_of_the_origin_is_the_ref_without_a_version(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", default_branch="trunk")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn(
+            "own/repo/.github/workflows/reusable.yml@trunk", self.page("workflows/reusable.html")
+        )
+
+    def test_the_major_tag_is_the_ref_when_it_exists(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", "v1.2.3", "v1")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertRegex(self.page("workflows/reusable.html"), r"reusable\.yml@v1\s")
+
+    def test_the_exact_version_is_the_ref_when_the_major_tag_does_not_exist(self):
+        repo = self.repository_with_git("https://github.com/own/repo.git", "v1.2.3")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn("reusable.yml@v1.2.3", self.page("workflows/reusable.html"))
+
+    def test_a_remote_on_another_host_gets_no_github_links(self):
+        repo = self.repository_with_git("git@gitlab.example.com:own/repo.git")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertNotIn("https://github.com/own/repo", self.page("actions/greet.html"))
+        self.assertNotIn("View source", self.page("actions/greet.html"))
+
+    def test_a_remote_on_github_gets_source_links(self):
+        repo = self.repository_with_git("git@github.com:own/repo.git")
+
+        run("build", str(repo), "-o", str(self.out))
+
+        self.assertIn("https://github.com/own/repo/blob/", self.page("actions/greet.html"))
 
     def test_the_embed_flag_leaves_out_the_sidebar(self):
         run("build", str(FULL), "-o", str(self.out), "--embed")

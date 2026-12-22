@@ -15,8 +15,18 @@ class ResolveRefTests(unittest.TestCase):
     def test_an_explicit_ref_wins(self):
         self.assertEqual(resolve_ref(model("v1.2.3"), SiteOptions(ref="v9")), "v9")
 
-    def test_a_v_prefixed_version_gives_its_major(self):
-        self.assertEqual(resolve_ref(model("v2.50.1"), SiteOptions()), "v2")
+    def test_a_v_prefixed_version_gives_its_major_when_that_tag_exists(self):
+        options = SiteOptions(tags=frozenset({"v2", "v2.50.1"}))
+
+        self.assertEqual(resolve_ref(model("v2.50.1"), options), "v2")
+
+    def test_a_v_prefixed_version_without_its_major_tag_is_used_as_it_is(self):
+        options = SiteOptions(tags=frozenset({"v2.50.1"}))
+
+        self.assertEqual(resolve_ref(model("v2.50.1"), options), "v2.50.1")
+
+    def test_a_version_is_used_as_it_is_when_the_tags_are_unknown(self):
+        self.assertEqual(resolve_ref(model("v2.50.1"), SiteOptions()), "v2.50.1")
 
     def test_a_version_without_a_prefix_is_used_as_the_tag(self):
         self.assertEqual(resolve_ref(model("1.4.0"), SiteOptions()), "1.4.0")

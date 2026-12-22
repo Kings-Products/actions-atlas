@@ -10,6 +10,7 @@ from pathlib import Path
 
 _VERSION_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _REMOTE = re.compile(r"[:/]([^/:]+)/([^/:]+?)(?:\.git)?/?$")
+_REMOTE_HOST = re.compile(r"^(?:[\w+.-]+://)?(?:[^@/]+@)?(\[[^\]]+\]|[^/:@]+)")
 _GIT_TIMEOUT_SECONDS = 30
 
 
@@ -17,6 +18,18 @@ def parse_remote(url: str) -> str | None:
     """Return `owner/name` from an https, ssh or scp-style remote URL, or None if unrecognised."""
     found = _REMOTE.search(url.strip())
     return f"{found.group(1)}/{found.group(2)}" if found else None
+
+
+def parse_remote_host(url: str) -> str | None:
+    """Return the lower-case host of an https, ssh or scp-style remote URL, or None."""
+    found = _REMOTE_HOST.search(url.strip())
+    return found.group(1).lower() if found else None
+
+
+def remote_host(repo: Path) -> str | None:
+    """Return the host of the `origin` remote of `repo`, or None."""
+    url = _git_at_root(repo, "remote", "get-url", "origin")
+    return parse_remote_host(url) if url else None
 
 
 def repository_name(repo: Path) -> str | None:
@@ -32,8 +45,13 @@ def commit_sha(repo: Path) -> str | None:
 
 def default_branch(repo: Path) -> str | None:
     """Return the default branch name from the `origin` remote, or None when it is not recorded."""
-    head = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    head = _git_at_root(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     return head.removeprefix("origin/") if head else None
+
+
+def tag_names(repo: Path) -> frozenset[str]:
+    """Return every tag of the repository `repo` is the root of; empty without git or tags."""
+    return frozenset((_git_at_root(repo, "tag", "--list") or "").splitlines())
 
 
 def latest_version(repo: Path) -> str | None:

@@ -18,6 +18,8 @@ from .render import OptionsError, SiteOptions, Style, build_site, load_coverage
 USAGE_EXIT_CODE = 2
 WRITE_ERROR_EXIT_CODE = 1
 
+GITHUB_HOST = "github.com"
+
 _REPOSITORY_NAME = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
 
 
@@ -123,11 +125,16 @@ def _build(args: argparse.Namespace) -> int:
     model = _read_model(args.repo, args.repository, args.config)
     if model is None:
         return USAGE_EXIT_CODE
+    _report_skipped(model)
     try:
+        coverage = load_coverage(args.coverage) if args.coverage else None
+        _report_unknown_coverage(model, coverage or {})
         options = SiteOptions(
             ref=args.ref,
             default_branch=_gitinfo.default_branch(args.repo),
-            coverage=load_coverage(args.coverage) if args.coverage else None,
+            tags=_gitinfo.tag_names(args.repo),
+            source_links=_gitinfo.remote_host(args.repo) in (None, GITHUB_HOST),
+            coverage=coverage,
             style=args.style,
             embed=args.embed,
             base_url=args.base_url,
@@ -147,6 +154,20 @@ def _build(args: argparse.Namespace) -> int:
         print(f"actions-atlas: cannot write {args.output}: {error}", file=sys.stderr)
         return WRITE_ERROR_EXIT_CODE
     return 0
+
+
+def _report_skipped(model: Model) -> None:
+    """Tell on stderr which files were left out of the site and why."""
+    for item in model.skipped:
+        print(f"actions-atlas: skipped {item.path}: {item.reason}", file=sys.stderr)
+
+
+def _report_unknown_coverage(model: Model, coverage: dict[str, int]) -> None:
+    """Warn on stderr about a coverage entry that names no action of the repository."""
+    for key in sorted(set(coverage) - set(model.actions)):
+        print(
+            f"actions-atlas: coverage file lists {key!r}, which is not an action", file=sys.stderr
+        )
 
 
 def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
