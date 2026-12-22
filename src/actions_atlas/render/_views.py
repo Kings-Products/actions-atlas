@@ -17,6 +17,7 @@ class SectionKind(StrEnum):
     JOBS = "jobs"
     INPUTS = "inputs"
     OUTPUTS = "outputs"
+    REQUIREMENTS = "requirements"
     SECRETS = "secrets"
     PERMISSIONS = "permissions"
     REFS = "refs"
@@ -191,6 +192,31 @@ class OutputsBody:
 
 
 @dataclass(frozen=True)
+class RequirementItem:
+    """One variable or permission the caller of an action provides."""
+
+    id: str
+    name: str
+    label: str
+    """What kind of thing it is, in words."""
+
+
+@dataclass(frozen=True)
+class RequirementGroup:
+    """The requirements one sentence states, with that sentence."""
+
+    items: tuple[RequirementItem, ...]
+    description: Markup
+
+
+@dataclass(frozen=True)
+class RequirementsBody:
+    """What the caller of an action provides besides inputs."""
+
+    groups: tuple[RequirementGroup, ...]
+
+
+@dataclass(frozen=True)
 class SecretsBody:
     """Secrets of a reusable workflow."""
 
@@ -272,7 +298,8 @@ class UsageBody:
 
 
 SectionBody: TypeAlias = (
-    "InputsSingle | InputsTable | InputsFiltered | OutputsBody | SecretsBody | PermissionsBody"
+    "InputsSingle | InputsTable | InputsFiltered | OutputsBody | RequirementsBody | SecretsBody"
+    " | PermissionsBody"
     " | RefList | StepsBody | EntryPointBody | UsageBody | GraphBody | JobsBody"
 )
 

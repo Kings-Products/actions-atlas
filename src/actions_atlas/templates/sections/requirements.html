@@ -1,0 +1,13 @@
+{% from "partials/section.html" import section_frame %}
+{% call section_frame(section) %}
+<div class="ptable">
+  {% for group in section.body.groups %}
+  <div class="prow prow-req">
+    {% for item in group.items %}
+    <div class="pname" id="{{ item.id }}"><a href="#{{ item.id }}">{{ item.name }}</a><span class="tag">{{ item.label }}</span></div>
+    {% endfor %}
+    <p class="pdesc">{{ group.description }}</p>
+  </div>
+  {% endfor %}
+</div>
+{% endcall %}

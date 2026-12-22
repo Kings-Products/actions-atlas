@@ -112,6 +112,49 @@ class ActionPageTests(SiteCase):
             self.assertNotIn(absent, titles)
 
 
+class RequirementsSectionTests(SiteCase):
+    def page(self, text: str):
+        return read_page(self.build({"actions/comp/action.yml": text}), "actions/comp.html")
+
+    def test_the_section_sits_between_outputs_and_steps_and_is_in_the_outline(self):
+        text = (
+            "name: c\ndescription: 'Needs `contents: read`.'\noutputs: {o: {value: x}}\n"
+            "runs: {using: composite, steps: [{run: echo, shell: bash}]}\n"
+        )
+
+        page = self.page(text)
+
+        titles = page.section_titles()
+        self.assertLess(titles.index("Outputs"), titles.index("Requirements"))
+        self.assertLess(titles.index("Requirements"), titles.index("Steps"))
+        toc = [e for e in page.find("a") if e.attrs.get("href") == "#a-requirements"]
+        self.assertTrue(toc)
+
+    def test_the_section_shows_the_item_kind_and_sentence(self):
+        text = "name: c\ndescription: Needs GH_TOKEN in the environment.\nruns: {using: node20}\n"
+
+        page = self.page(text)
+
+        self.assertIn("Requirements", page.section_titles())
+        self.assertIn("GH_TOKEN", page.text())
+        self.assertIn("Environment variable", page.text())
+
+    def test_a_hostile_description_is_escaped_in_the_section(self):
+        text = (
+            "name: c\ndescription: 'Needs `contents: read` <img src=x onerror=alert(1)> in env.'\n"
+            "runs: {using: node20}\n"
+        )
+
+        site = self.build({"actions/comp/action.yml": text})
+
+        html = (site / "actions/comp.html").read_text(encoding="utf-8")
+        self.assertNotIn("<img src=x", html)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+
+    def test_an_action_without_requirements_has_no_section(self):
+        self.assertNotIn("Requirements", self.page(COMPOSITE).section_titles())
+
+
 class CoverageTests(SiteCase):
     def test_a_listed_action_shows_its_coverage(self):
         site = self.build({"actions/comp/action.yml": COMPOSITE}, coverage={"comp": 87})

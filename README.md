@@ -175,7 +175,7 @@ goes to `skipped`. The keys do not depend on the order files are found in.
 | Key | Content |
 |---|---|
 | `repository`, `version`, `ref` | `owner/name` or null; highest reachable `X.Y.Z` / `vX.Y.Z` tag or null; commit SHA or null. `version` and `ref` (and `repository` when not given) are null unless the folder is the root of its git repository, not a folder inside one |
-| `actions.<key>` | `name`, `description`, `inputs`, `outputs`, `runs`, `type` (`composite`, `docker`, `node`, `unknown`), `using` (`runs.using`, trimmed; `runs` keeps it as written), `source` |
+| `actions.<key>` | `name`, `description`, `inputs`, `outputs`, `runs`, `type` (`composite`, `docker`, `node`, `unknown`), `using` (`runs.using`, trimmed; `runs` keeps it as written), `source`, `requirements` (`kind` `env` or `permission`, `name`, `text`, see Requirements below) |
 | `workflows.<key>` | `name`, `on` (raw), `triggers`, `reusable`, `os`, `permissions`, `concurrency`, `jobs`, `source`, `leading_comment`, `handoffs` |
 | `workflows.<key>.jobs.<id>` | The job as written, plus `os` (derived; the model holds it apart from the raw job): `linux`, `windows`, `macos`, `expression`, `none` (calls a reusable workflow) or `unknown` (a label that names no system) |
 | `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`, and `uncertain` when true), `exits` and `entries` (`job`, `kind`, `name`, `via`, `if` for run artifacts, and `uncertain` when true) |
@@ -250,6 +250,23 @@ Notes:
   a step written in the job, else the local composite action that holds the step; `workflow <key>` for a
   called local workflow. Uploads inside local composite actions and called workflows are attributed to
   the calling job, with `${{ inputs.x }}` resolved from the caller's `with`, then the input default.
+
+### Requirements
+
+`actions.<key>.requirements` lists what the caller must provide besides inputs: environment variables
+and `GITHUB_TOKEN` permissions. Precision comes before recall, so only two sources count, and an item
+found in both appears once, with its sentence:
+
+1. **The description.** A sentence that states a need (`needs`, `requires`, `expects` or `must have`,
+   whole words, not negated by `no`, `not`, `never`, `without`, `nothing` or `none` just before or after
+   it) and either names an `UPPER_SNAKE_CASE` variable together with the word `environment` or `env`, or
+   names a permission as `scope: level` (a real `GITHUB_TOKEN` scope, level `read` or `write`, backticks
+   optional). Each item keeps that sentence as `text`, so "A or B" is shown as the author wrote it.
+2. **The steps of a composite action.** A name read as `${{ env.NAME }}` that nothing in the action
+   provides: no step `env:` has it and no step whose script writes to `GITHUB_ENV` mentions it. Names
+   `GITHUB_*`, `RUNNER_*` and `CI`, an expression with a `||` fallback, `if`, `name` and `id` keys are
+   skipped. Only steps up to the first one that calls another action (`uses`, local or external) are
+   read, because that action could have exported the name to the steps after it. `text` is null.
 
 ### Handoff rules
 

@@ -56,6 +56,15 @@ class HandoffKind(StrEnum):
     PAGES = "pages"
 
 
+class RequirementKind(StrEnum):
+    """What a caller must provide besides inputs."""
+
+    ENV = "env"
+    """An environment variable."""
+    PERMISSION = "permission"
+    """A `GITHUB_TOKEN` permission, named `scope: level`."""
+
+
 class Role(StrEnum):
     """Whether a matched step sends files out of a workflow run or brings them in."""
 
@@ -145,6 +154,21 @@ class Handoffs:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class Requirement:
+    """Something the caller of an action must provide besides its inputs."""
+
+    kind: RequirementKind
+    name: str
+    """The variable name, or `scope: level` for a permission."""
+    text: str | None
+    """The sentence of the description that states it; null when only the steps show it."""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the JSON-ready form."""
+        return {"kind": str(self.kind), "name": self.name, "text": self.text}
+
+
 @dataclass(slots=True)
 class Action:
     """A local action read from an `action.yml`."""
@@ -159,6 +183,7 @@ class Action:
     """The raw `runs.using` value."""
     source: str
     """Path of the file from the repository root."""
+    requirements: list[Requirement] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form."""
@@ -171,6 +196,7 @@ class Action:
             "type": str(self.type),
             "using": self.using,
             "source": self.source,
+            "requirements": [item.to_dict() for item in self.requirements],
         }
 
 

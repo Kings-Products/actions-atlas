@@ -6,6 +6,7 @@ from . import _gitinfo
 from ._discovery import discover
 from ._handoffs import Engine, ScanError
 from ._references import Resolver, build_used_by
+from ._requirements import find_requirements
 from ._rules import Rule, bind_actions, find_config, load_config
 from .model import Action, Model, Skipped, SkippedKind, Workflow
 
@@ -35,6 +36,8 @@ def read_repository(root: Path, repository: str | None = None, config: Path | No
         found.actions,
         (item.path for item in found.skipped if item.kind is SkippedKind.ACTION),
     )
+    for action in found.actions.values():
+        action.requirements = find_requirements(action)
     workflows, skipped = dict(found.workflows), list(found.skipped)
     resolver = _attach_handoffs(found.actions, workflows, skipped, repository, rules)
     return Model(

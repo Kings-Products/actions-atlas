@@ -6,7 +6,7 @@ from ..model import ActionType, RefKind
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import ROOT_ACTION_KEY, split_key
-from ._params import inputs_body, outputs_body
+from ._params import inputs_body, outputs_body, requirements_body
 from ._refs import see_also_action, used_by
 from ._steps import steps_body
 from ._text import as_list, is_required, mapping, text_of
@@ -38,6 +38,7 @@ _ENTRY_POINT_KEYS = (
     "pre",
     "post",
 )
+_REQUIREMENTS_NOTE = "Provided by the caller besides inputs."
 _USAGE_NOTE = "Required inputs are filled; optional inputs are commented with their default."
 
 
@@ -134,6 +135,17 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
                 SectionKind.OUTPUTS,
                 outputs_body(ctx, PAGE_ID, action.outputs, links, key),
                 len(action.outputs),
+            )
+        )
+    if action.requirements:
+        sections.append(
+            Section(
+                f"{PAGE_ID}-requirements",
+                "Requirements",
+                SectionKind.REQUIREMENTS,
+                requirements_body(ctx, PAGE_ID, action.requirements, links, key),
+                len(action.requirements),
+                _REQUIREMENTS_NOTE,
             )
         )
     run_section = _run_section(ctx, links, key)
