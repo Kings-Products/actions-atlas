@@ -17,17 +17,8 @@ from enum import Enum
 from typing import Any
 
 from ._artifact_names import has_expression
-from ._flow import (
-    NEEDS_OUTPUT,
-    PROPERTY,
-    Download,
-    Flow,
-    Scan,
-    Upload,
-    property_name,
-    through_output,
-    to_str,
-)
+from ._flow import Download, Flow, Scan, Upload
+from ._names import NEEDS_OUTPUT, PROPERTY, property_name, scope_names, to_str
 from ._references import Reference, Resolver
 from ._rules import Rule
 from .model import (
@@ -171,8 +162,8 @@ class Engine:
         inputs = input_context(_workflow_inputs(called), job.get("with"), context)
         inner = self._scan_workflow(target.key, inputs, stack)
 
-        def rename(name: str) -> str:
-            return through_output(called, name)
+        def rename(job_id: str, name: str) -> list[str]:
+            return scope_names(called, job_id, name)
 
         # Downloads first: a job of the called workflow cannot take what a sibling job of it uploads
         # unless it waits for it, and the flow of the called workflow has already settled that.

@@ -54,10 +54,10 @@ def only_expressions(name: str) -> bool:
 
 def same_expressions(first: str, second: str) -> bool:
     """Tell whether two names are the same text once the space in expressions and the case go."""
-    return _spelling(first) == _spelling(second)
+    return spelling(first) == spelling(second)
 
 
-def _spelling(name: str) -> str:
+def spelling(name: str) -> str:
     """Normalise a name for comparison: no space around or inside an expression, any case."""
     return _EXPRESSION.sub(lambda found: re.sub(r"\s+", "", found.group()), name).strip().casefold()
 

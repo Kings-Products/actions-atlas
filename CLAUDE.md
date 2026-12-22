@@ -18,6 +18,7 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 | `_references.py` | Resolves `uses` to local actions and workflows; `used_by` |
 | `_handoffs.py` | Scans jobs, steps, composite actions and called workflows into per-job uploads, downloads, exits and entries |
 | `_flow.py` | Decides which downloads take which uploads (`needs` order, tracing of names) and builds a workflow's edges, exits and entries |
+| `_names.py` | Reads a job's `strategy.matrix`, `env` and output names into the literal names a name stands for |
 | `_artifact_names.py` | Matching of artifact names that hold `${{ }}` expressions or globs |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref` and the repository name from git |

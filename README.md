@@ -129,13 +129,18 @@ Notes:
   2. A download with no `name` and no `pattern` takes every upload.
   3. A name that is exactly `${{ needs.<job>.outputs.<x> }}` is read as the text that job output
      holds, on both sides (in the called workflow's own jobs when it is written there). Then each
-     `${{ matrix.<k> }}` becomes every literal value of `k` in that job's `strategy.matrix`, with
-     `include` added and a literal `exclude` removed. A key with any expression or non-text value, an
-     `include` that is an expression, or more than 64 combinations is left as written.
-  4. The same expression on both sides is one artifact. It is certain when its value is the same for
-     the whole run (`github.*` except `job` and `action*`, `needs.*`, `inputs.*`, `vars.*`, an `env`
-     key of the workflow that no job redefines, a `matrix` key with the same literal values in both
-     jobs), and `uncertain` otherwise (`steps.*`, `runner.*`, `github.job`, job `env`).
+     `${{ matrix.<k> }}` becomes the value of `k` in every combination of that job's
+     `strategy.matrix`: an `include` row extends the combinations it agrees with, or is one more
+     combination, and a literal `exclude` removes the ones it matches. A key with any expression or
+     non-text value, an `include` that is an expression, or more than 64 combinations is left as
+     written, and so is a `pattern`, which is neither traced nor expanded. A name written in a called
+     workflow is read there, with that workflow's own matrix and `env`, before the caller sees it.
+  4. The same expression on both sides is one artifact; it does not cover globs. It is certain when
+     its value is the same for the whole run (`github.*` except `job` and `action*`, `needs.*`,
+     `inputs.*`, `vars.*`, an `env` key of the workflow that no job redefines, a `matrix` key defined
+     in the same way in both jobs) and always inside one job, and `uncertain` otherwise (`steps.*`,
+     `runner.*`, `github.job`, job `env`, an expression with no reference to read such as
+     `toJSON(matrix)`).
   5. Names without an expression match when equal; a `pattern` follows glob rules.
   6. Otherwise an expression stands for any text, so a name or pattern that some text could satisfy is
      an `uncertain` match, unless a `*` of the pattern covers the expression (`digests-*` takes

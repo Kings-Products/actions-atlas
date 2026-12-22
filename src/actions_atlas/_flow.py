@@ -11,10 +11,13 @@ a value only known when the workflow runs.
 1. `artifact-ids`: the upload that an id traces to is CERTAIN; nothing else is taken.
 2. A download with neither `name` nor `pattern` takes everything: CERTAIN.
 3. Names are read through job outputs (`${{ needs.<job>.outputs.<x> }}` is the text of that output),
-   then each `${{ matrix.<k> }}` is replaced by every literal value of k in the job's matrix.
-   A key whose values are not all literal, or too many combinations, is left as written.
+   then each `${{ matrix.<k> }}` is replaced by the value of k in every combination of the job's
+   matrix. A key whose values are not all literal, or too many combinations, is left as written.
+   A `pattern` is neither traced nor expanded. A name written in a called workflow is read there,
+   with its own matrix and `env`, before the caller sees it.
 4. The same expression written on both sides is one artifact: CERTAIN when its value is the same
-   for the whole run, UNCERTAIN otherwise (see `_is_shared`).
+   for the whole run (always so inside one job), UNCERTAIN otherwise (see `_is_shared`). It does
+   not cover globs.
 5. Names without an expression match when equal, and a glob by its own rules: CERTAIN.
 6. An expression stands for any text: a name or glob that some text could satisfy is UNCERTAIN,
    except that a `*` of the glob covering the expression is CERTAIN. A name that is only expressions
@@ -26,8 +29,6 @@ a value only known when the workflow runs.
 """
 
 import fnmatch
-import itertools
-import math
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -40,32 +41,26 @@ from ._artifact_names import (
     only_expressions,
     pattern_matches,
     same_expressions,
+    spelling,
+)
+from ._names import (
+    NEEDS_OUTPUT,
+    Matrix,
+    mapping,
+    property_name,
+    through_output,
+    to_str,
 )
 from .model import Edge, Handoff, HandoffKind, Workflow, YamlMapping
 
-# Names inside `${{ }}` are case-insensitive, like the properties of every context.
-PROPERTY = r"(?:\.([\w-]+)|\[\s*['\"]([\w-]+)['\"]\s*\])"
-NEEDS_OUTPUT = re.compile(rf"\$\{{\{{\s*needs{PROPERTY}\.outputs{PROPERTY}\s*\}}\}}", re.I)
-_MATRIX = re.compile(rf"\$\{{\{{\s*matrix{PROPERTY}\s*\}}\}}", re.I)
-_MAX_MATRIX_NAMES = 64
 _EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 _STRING = re.compile(r"'[^']*'")
 _REFERENCE = re.compile(r"(?<![\w.-])([a-z]+)\.([\w-]+)")
+_CONTEXT = re.compile(
+    r"\b(?:github|needs|inputs|vars|env|matrix|steps|runner|job|jobs|secrets|strategy)\b"
+)
+_MAX_PAIRS = 64
 _STEP_ARTIFACT_ID = re.compile(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.artifact-id\s*\}\}", re.I)
-
-
-def property_name(found: re.Match[str], first_group: int) -> str:
-    """Return the lower-cased name of a `PROPERTY` match that starts at `first_group`."""
-    return (found.group(first_group) or found.group(first_group + 1)).lower()
-
-
-def to_str(value: Any) -> str:
-    """Spell a YAML scalar the way GitHub expressions do: no value is empty, booleans lower-case."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
 
 
 def iter_strings(value: Any) -> Iterator[str]:
@@ -78,6 +73,15 @@ def iter_strings(value: Any) -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from iter_strings(item)
+
+
+Renamer = Callable[[str, str], list[str]]
+"""Spells a name of a job of a nested workflow: the job id and the name in, the names out."""
+
+
+def _keep(job_id: str, name: str) -> list[str]:
+    """Leave a name as written."""
+    return [name]
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +143,7 @@ class Scan:
         other: "Scan",
         kinds: tuple[type, ...],
         same_workflow: bool,
-        rename: Callable[[str], str] = str,
+        rename: Renamer = _keep,
     ) -> None:
         """Add the uploads, the downloads or both of a nested scan, in its order.
 
@@ -149,8 +153,9 @@ class Scan:
             same_workflow: Whether the nested scan is a local action, whose `needs` references are
                 those of this workflow. A called workflow has jobs of its own, so its downloads by
                 output stay with it.
-            rename: Spells the names of the files taken; a called workflow resolves the `needs`
-                of its own jobs here, before they could be read as those of the caller.
+            rename: Spells the names of the files taken, a name giving several when its job
+                has a matrix; a called workflow resolves the outputs, matrix and `env` of its own
+                jobs here, before they could be read as those of the caller.
         """
         for item in other.files:
             if not isinstance(item, kinds):
@@ -158,17 +163,20 @@ class Scan:
             if isinstance(item, Download) and item.outputs and not same_workflow:
                 continue
             if isinstance(item, Upload):
-                item = Upload(rename(item.name))
+                taken: list[File] = [Upload(name) for name in rename(other.job, item.name)]
             elif item.name is not None:
-                item = replace(item, name=rename(item.name))
-            self.add_file(item)
+                taken = [replace(item, name=name) for name in rename(other.job, item.name)]
+            else:
+                taken = [item]
+            for each in taken:
+                self.add_file(each)
 
     def take_rows(
         self,
         exits: list[Handoff],
         entries: list[Handoff],
         via: str | None,
-        rename: Callable[[str], str] = str,
+        rename: Renamer = _keep,
     ) -> None:
         """Add the rows of a nested scan as this job's own, each once; `via` replaces theirs.
 
@@ -177,15 +185,15 @@ class Scan:
         """
         for found, kept in ((exits, self.exits), (entries, self.entries)):
             for row in found:
-                name = rename(row.name)
-                cleared = row.uncertain and name != row.name and not has_expression(name)
-                moved = replace(
-                    row, job=self.job, name=name, uncertain=row.uncertain and not cleared
-                )
-                if via is not None:
-                    moved = replace(moved, via=via)
-                if moved not in kept:
-                    kept.append(moved)
+                for name in rename(row.job, row.name):
+                    cleared = row.uncertain and name != row.name and not has_expression(name)
+                    moved = replace(
+                        row, job=self.job, name=name, uncertain=row.uncertain and not cleared
+                    )
+                    if via is not None:
+                        moved = replace(moved, via=via)
+                    if moved not in kept:
+                        kept.append(moved)
 
 
 class Match(IntEnum):
@@ -209,7 +217,9 @@ class Flow:
         self._before = {job_id: _ancestors(workflow, job_id) for job_id in workflow.jobs}
         self._traced = _traced_outputs(workflow, scans)
         self._orphans: set[tuple[str, Download]] | None = None
-        self._matrices = {job_id: _matrix_values(job) for job_id, job in workflow.jobs.items()}
+        self._matrices = {job_id: Matrix(job) for job_id, job in workflow.jobs.items()}
+        self._matches: dict[tuple[Download, str, str, str], Match] = {}
+        self._expansions: dict[tuple[str, str], list[str]] = {}
 
     def edges(self) -> list[Edge]:
         """Link each job to the jobs it waits for when it takes their artifacts or reads outputs.
@@ -323,6 +333,13 @@ class Flow:
 
     def _match(self, download: Download, producer: str, consumer: str, name: str) -> Match:
         """Tell how surely a download takes the artifact `name` uploaded by job `producer`."""
+        key = (download, producer, consumer, name)
+        if key not in self._matches:
+            self._matches[key] = self._decide(download, producer, consumer, name)
+        return self._matches[key]
+
+    def _decide(self, download: Download, producer: str, consumer: str, name: str) -> Match:
+        """Apply rules 1 to 7: the first that applies answers; of rules 4 to 6 the surest does."""
         if download.outputs is not None:
             traced = any(self._traced.get(ref) == (producer, name) for ref in download.outputs)
             return Match.CERTAIN if traced else Match.NONE
@@ -334,24 +351,48 @@ class Flow:
             return max(_pattern_match(text, download.pattern or "") for text in ups)
         wanted = through_output(self._workflow, download.name)
         downs = self._expand(consumer, wanted)
-        pairs = [(up, down) for up in ups for down in downs]
-        if (name, download.name) != (upload, wanted):
-            pairs.append((name, download.name))
-        best = Match.NONE
-        for up, down in pairs:
-            if has_expression(up) and same_expressions(up, down):
-                followed = self._is_output_of(download.name, producer)
-                best = max(
-                    best,
-                    Match.CERTAIN if followed else self._same_expression(up, producer, consumer),
-                )
-        best = max(best, _name_match(ups, downs))
+        if len(ups) * len(downs) > _MAX_PAIRS:
+            ups, downs = [upload], [wanted]
+        best = self._same_expression_match(
+            download, name, (upload, wanted), (ups, downs), (producer, consumer)
+        )
+        if best is not Match.CERTAIN:
+            best = max(best, _name_match(ups, downs))
         if best is Match.NONE and self._is_unfollowed(download.name, wanted, producer):
             return Match.UNCERTAIN
         return best
 
+    def _same_expression_match(
+        self,
+        download: Download,
+        name: str,
+        read: tuple[str, str],
+        expanded: tuple[list[str], list[str]],
+        jobs: tuple[str, str],
+    ) -> Match:
+        """Rule 4: the surest answer for names that are the same expression on both sides.
+
+        The raw names count too, since reading an output can turn two different expressions into
+        one; a download named by an output of the uploading job is the same value as the upload.
+        """
+        pairs = {spelling(down): down for down in expanded[1]}
+        found = [up for up in expanded[0] if has_expression(up) and spelling(up) in pairs]
+        raw = (name, download.name or "")
+        if raw != read and has_expression(raw[0]) and same_expressions(*raw):
+            found.append(raw[0])
+        best = Match.NONE
+        for text in found:
+            followed = self._is_output_of(raw[1], jobs[0])
+            best = max(best, Match.CERTAIN if followed else self._same_expression(text, *jobs))
+        return best
+
     def _same_expression(self, text: str, producer: str, consumer: str) -> Match:
-        """Rule 4: the same expression on both sides, CERTAIN when it holds for the whole run."""
+        """Rule 4: the same expression on both sides, CERTAIN when it holds for the whole run.
+
+        In one job it is the same value whatever it is, bar a step that changes it in between.
+        """
+        if producer == consumer:
+            return Match.CERTAIN
         shared = all(
             self._is_shared(found.group(1), producer, consumer)
             for found in _EXPRESSION.finditer(text)
@@ -362,24 +403,23 @@ class Flow:
         """Tell whether an expression has the same value in two jobs of the run.
 
         That holds for the context of the run, the outputs of jobs, the inputs, the variables, the
-        `env` of the workflow when no job redefines it, and a matrix key with the same literal
-        values in both jobs. Steps, runner, job-level `env` and anything else may differ.
+        `env` of the workflow when no job redefines it, and a matrix key defined in the same way in
+        both jobs. Steps, runner, job-level `env` and anything else may differ, and so may an
+        expression with no context reference to read, such as `toJSON(matrix)`.
         """
         text = _STRING.sub("", expression).lower()
-        if "[" in text or "hashfiles" in text:
+        references = _REFERENCE.findall(text)
+        if "[" in text or "hashfiles" in text or len(references) != len(_CONTEXT.findall(text)):
             return False
-        for context, key in _REFERENCE.findall(text):
+        for context, key in references:
             if context in ("needs", "inputs", "vars"):
                 continue
             if context == "github" and key != "job" and not key.startswith("action"):
                 continue
             if context == "env" and self._is_workflow_env(key, producer, consumer):
                 continue
-            values = self._matrices[producer].get(key)
-            if (
-                context == "matrix"
-                and values is not None
-                and values == self._matrices[consumer].get(key)
+            if context == "matrix" and self._matrices[producer].shares(
+                key, self._matrices[consumer]
             ):
                 continue
             return False
@@ -391,7 +431,7 @@ class Flow:
         redefined = {
             str(name).lower()
             for job_id in (producer, consumer)
-            for name in _mapping(self._workflow.jobs[job_id].get("env"))
+            for name in mapping(self._workflow.jobs[job_id].get("env"))
         }
         return key in declared - redefined
 
@@ -407,33 +447,35 @@ class Flow:
 
     def _expand(self, job_id: str, name: str) -> list[str]:
         """Rule 3: the names `${{ matrix.<k> }}` stands for in a job; the name itself if unknown."""
-        keys = sorted({property_name(found, 1) for found in _MATRIX.finditer(name)})
-        matrix = self._matrices[job_id]
-        lists = [matrix.get(key) for key in keys]
-        if not keys or any(values is None for values in lists):
-            return [name]
-        if math.prod(len(values or []) for values in lists) > _MAX_MATRIX_NAMES:
-            return [name]
-        names = []
-        for row in itertools.product(*lists):
-            chosen = dict(zip(keys, row, strict=True))
-            if not any(_is_excluded(chosen, entry) for entry in matrix.excluded):
-                names.append(_fill_matrix(name, chosen))
-        return names or [name]
+        key = (job_id, name)
+        if key not in self._expansions:
+            self._expansions[key] = self._matrices[job_id].names(name)
+        return self._expansions[key]
 
 
 def _name_match(ups: list[str], downs: list[str]) -> Match:
-    """Rules 5 and 6 for two lists of names: equal plain names, else names that could be equal."""
+    """Rules 5 and 6 for two lists of names: equal plain names, else names that could be equal.
+
+    A pair with an expression is only compared closely when the text before the first expression
+    and after the last one can agree, which almost always settles it.
+    """
     plain = {text for text in ups if not has_expression(text)}
     if plain & {text for text in downs if not has_expression(text)}:
         return Match.CERTAIN
-    vague = any(
-        names_match(up, down)
-        for up in ups
-        for down in downs
-        if has_expression(up) or has_expression(down)
+    for up in ups:
+        for down in downs:
+            if _ends_agree(up, down) and names_match(up, down):
+                return Match.UNCERTAIN
+    return Match.NONE
+
+
+def _ends_agree(first: str, second: str) -> bool:
+    """Tell whether two names can both start and end alike, whatever their expressions stand for."""
+    starts = [text.partition("${{")[0] for text in (first, second)]
+    ends = [text.rpartition("}}")[2] for text in (first, second)]
+    return (starts[0].startswith(starts[1]) or starts[1].startswith(starts[0])) and (
+        ends[0].endswith(ends[1]) or ends[1].endswith(ends[0])
     )
-    return Match.UNCERTAIN if vague else Match.NONE
 
 
 def _pattern_match(upload: str, pattern: str) -> Match:
@@ -444,96 +486,6 @@ def _pattern_match(upload: str, pattern: str) -> Match:
         fnmatch.fnmatchcase(_EXPRESSION.sub(fill, upload), pattern) for fill in ("", "\0")
     )
     return Match.CERTAIN if covered else Match.UNCERTAIN
-
-
-class _Matrix(dict[str, list[str] | None]):
-    """The literal values of each key of a job's matrix, lower-cased; None when not all literal."""
-
-    excluded: list[Mapping[str, str]]
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.excluded = []
-
-
-def _matrix_values(job: YamlMapping) -> _Matrix:
-    """Read the matrix of a job: its keys, `include` values and literal `exclude` entries.
-
-    A value that is an expression or not text, or an `include` that is an expression, makes the
-    keys it could touch unknown, and so does a matrix that is itself an expression.
-    """
-    strategy = job.get("strategy")
-    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
-    found = _Matrix()
-    if not isinstance(matrix, dict):
-        return found
-    include = matrix.get("include")
-    unknown_include = include is not None and not isinstance(include, list)
-    rows = [{key: item} for key, item in matrix.items()]
-    rows += [row for row in include if isinstance(row, dict)] if isinstance(include, list) else []
-    for row in rows:
-        for key, item in row.items():
-            name = str(key).lower()
-            for each in item if isinstance(item, list) else [item]:
-                known = found.get(name, [])
-                if known is None:
-                    continue
-                if _is_literal(each):
-                    text = to_str(each)
-                    found[name] = known if text in known else [*known, text]
-                else:
-                    found[name] = None
-    if unknown_include:
-        for name in found:
-            found[name] = None
-    exclude = matrix.get("exclude")
-    if isinstance(exclude, list):
-        found.excluded = [
-            {str(key).lower(): to_str(value) for key, value in entry.items()}
-            for entry in exclude
-            if isinstance(entry, dict) and all(_is_literal(value) for value in entry.values())
-        ]
-    return found
-
-
-def _is_literal(value: Any) -> bool:
-    """Tell whether a matrix value is plain text, a number, a boolean or null."""
-    if isinstance(value, str):
-        return not has_expression(value)
-    return value is None or isinstance(value, bool | int | float)
-
-
-def _is_excluded(chosen: Mapping[str, str], entry: Mapping[str, str]) -> bool:
-    """Tell whether an `exclude` entry rules out a combination: all its keys are in it and equal."""
-    return bool(entry) and entry.items() <= chosen.items()
-
-
-def _fill_matrix(name: str, row: Mapping[str, str]) -> str:
-    """Replace each `${{ matrix.x }}` of a name by the value the row gives x."""
-    return _MATRIX.sub(lambda found: row[property_name(found, 1)], name)
-
-
-def _mapping(value: Any) -> Mapping[Any, Any]:
-    """Return the value if it is a mapping, else an empty one."""
-    return value if isinstance(value, dict) else {}
-
-
-def through_output(workflow: Workflow, name: str) -> str:
-    """Replace a name that is `${{ needs.<job>.outputs.<x> }}` by what that job output holds.
-
-    A job that publishes the name of its artifact as an output usually writes the same expression
-    in both places, which is the only way to tell two such names apart. A name that cannot be
-    followed is returned as written.
-    """
-    found = NEEDS_OUTPUT.fullmatch(name.strip())
-    if not found:
-        return name
-    wanted = (property_name(found, 1), property_name(found, 3))
-    for job_id, job in workflow.jobs.items():
-        for output, text in _mapping(job.get("outputs")).items():
-            if (job_id.lower(), str(output).lower()) == wanted and isinstance(text, str):
-                return text.strip() or name
-    return name
 
 
 def _traced_outputs(
