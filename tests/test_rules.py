@@ -211,6 +211,33 @@ class BindActionsTests(unittest.TestCase):
 
         self.assertEqual(found, ".github/actions/publish")
 
+    def test_a_root_folder_beats_the_short_name_of_an_action_under_actions(self):
+        sources = ["publish/action.yml", "actions/publish/action.yml"]
+        keys = ["publish", "actions/publish"]
+
+        found = self.bind("publish", sources, keys)
+
+        self.assertEqual(found, "publish")
+
+    def test_the_full_path_still_names_the_action_under_actions_beside_a_root_one(self):
+        sources = ["publish/action.yml", "actions/publish/action.yml"]
+        keys = ["publish", "actions/publish"]
+
+        found = self.bind("actions/publish", sources, keys)
+
+        self.assertEqual(found, "actions/publish")
+
+    def test_a_rule_that_names_an_unreadable_action_is_dropped(self):
+        rule = self.rule("actions/broken")
+
+        bound = bind_actions((rule,), {}, ["actions/broken/action.yml"])
+
+        self.assertEqual(bound, ())
+
+    def test_a_rule_that_names_nothing_known_still_fails_beside_unreadable_actions(self):
+        with self.assertRaisesRegex(ConfigError, "matches no action"):
+            bind_actions((self.rule("ghost"),), {}, ["actions/broken/action.yml"])
+
     def test_a_short_name_shared_by_two_actions_is_ambiguous(self):
         sources = ["actions/publish/action.yml", ".github/actions/publish/action.yml"]
         keys = ["actions/publish", ".github/actions/publish"]

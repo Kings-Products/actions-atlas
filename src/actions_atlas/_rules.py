@@ -5,7 +5,7 @@ uses (`uses` for an external action, `action` for a local one) or by a substring
 script, and may require a `with` input to be set.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -113,29 +113,59 @@ def load_config(path: Path | None) -> Config:
     return Config(rules, _parse_exclude(path, data["exclude"]))
 
 
-def bind_actions(rules: tuple[Rule, ...], actions: Mapping[str, Action]) -> tuple[Rule, ...]:
+def bind_actions(
+    rules: tuple[Rule, ...],
+    actions: Mapping[str, Action],
+    skipped: Iterable[str] = (),
+) -> tuple[Rule, ...]:
     """Replace the `action` of each rule by the key of the local action it names.
 
-    A rule may name an action by its key, its short name (the path below a top-level `actions/` or
-    `.github/actions/`) or its folder path, so adding a same-named sibling, which turns every key
-    into a full path, does not silently stop it from matching.
+    A rule may name an action by its key, its folder path or its short name (the path below a
+    top-level `actions/` or `.github/actions/`). A key or a folder path wins over a short name, so
+    a root `publish/` and an `actions/publish/` can each be named. A rule that names an action whose
+    file could not be read is dropped: that file is already reported as skipped.
+
+    Args:
+        rules: The rules, with `action` as written in the config.
+        actions: The readable local actions by key.
+        skipped: The `action.yml` paths that could not be read.
 
     Raises:
         ConfigError: The name matches no action, or more than one.
     """
-    return tuple(
-        replace(rule, action=_find_action(rule, actions)) if rule.action else rule for rule in rules
-    )
+    unreadable = {name for source in skipped for name in _folder_names(source)}
+    bound = []
+    for rule in rules:
+        if not rule.action:
+            bound.append(rule)
+        elif _clean_path(rule.action) not in unreadable or _has_action(rule, actions):
+            bound.append(replace(rule, action=_find_action(rule, actions)))
+    return tuple(bound)
+
+
+def _has_action(rule: Rule, actions: Mapping[str, Action]) -> bool:
+    """Tell whether any readable action answers to the name of the rule."""
+    wanted = _clean_path(rule.action or "")
+    return any(wanted in (key, *_folder_names(action.source)) for key, action in actions.items())
+
+
+def _folder_names(source: str) -> tuple[str, str]:
+    """Return the folder path and the short name of the action whose file is `source`."""
+    folder = PurePosixPath(source).parent
+    return folder.as_posix(), action_key(folder)
 
 
 def _find_action(rule: Rule, actions: Mapping[str, Action]) -> str:
-    """Return the key of the one action a rule names."""
+    """Return the key of the one action a rule names; a key or folder beats a short name."""
     wanted = _clean_path(rule.action or "")
-    found = []
+    exact, short = [], []
     for key, action in actions.items():
-        folder = PurePosixPath(action.source).parent
-        if wanted in (key, folder.as_posix(), action_key(folder)):
-            found.append(key)
+        folder, short_name = _folder_names(action.source)
+        if wanted in (key, folder):
+            exact.append(key)
+        elif wanted == short_name:
+            short.append(key)
+    found = exact or short
     if len(found) == 1:
         return found[0]
     where = f"handoffs rule '{rule.name}': action '{rule.action}'"

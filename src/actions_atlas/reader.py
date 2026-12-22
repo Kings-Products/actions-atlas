@@ -30,7 +30,11 @@ def read_repository(root: Path, repository: str | None = None, config: Path | No
     settings = load_config(config or find_config(root))
     found = discover(root, settings.exclude)
     repository = repository or _gitinfo.repository_name(root)
-    rules = bind_actions(settings.rules, found.actions)
+    rules = bind_actions(
+        settings.rules,
+        found.actions,
+        (item.path for item in found.skipped if item.kind is SkippedKind.ACTION),
+    )
     workflows, skipped = dict(found.workflows), list(found.skipped)
     resolver = _attach_handoffs(found.actions, workflows, skipped, repository, rules)
     return Model(
