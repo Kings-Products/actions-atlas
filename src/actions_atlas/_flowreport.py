@@ -20,8 +20,12 @@ _TEXT_WIDTH = 80
 
 
 def code_span(text: str) -> str:
-    """Return `text` as one Markdown code span, whatever backticks or line breaks it holds."""
-    flat = " ".join(shorten(clean_name(text), _TEXT_WIDTH).split()) or "-"
+    """Return `text` as one Markdown code span, whatever backticks or line breaks it holds.
+
+    Unprintable characters become spaces: a direction override would show another name.
+    """
+    printable = "".join(c if c.isprintable() else " " for c in clean_name(text))
+    flat = shorten(printable, _TEXT_WIDTH) or "-"
     longest = max((len(run) for run in re.findall(r"`+", flat)), default=0)
     fence = "`" * (longest + 1)
     pad = " " if flat.startswith("`") or flat.endswith("`") else ""

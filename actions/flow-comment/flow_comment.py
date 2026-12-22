@@ -42,8 +42,8 @@ BODY_BUDGET = MAX_BODY - 400
 ATTEMPTS = 3
 MAX_RETRY_WAIT = 60.0
 """Longest pause before a retry, in seconds, whatever the server asks for."""
-# What git, venv and pip need from the runner. Everything else stays out, so no secret has to be
-# recognised by its name, and neither does anything that changes what a child loads.
+# What git, venv and pip need from the runner. Everything else stays out, so a secret does not have
+# to be recognised by its name. PIP_* passes whole: the caller's index, proxy and certificates.
 _CHILD_VARIABLES = frozenset(
     """
     PATH PATHEXT HOME USER LOGNAME USERNAME USERPROFILE HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA
@@ -334,8 +334,9 @@ def _child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     }
     # setup-python sets no LD_LIBRARY_PATH here (update-environment: false), but in a container job
     # an earlier step's may be what finds this interpreter's own library: keep that entry only.
-    library = str(Path(sys.base_prefix) / "lib")
-    if library in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep):
+    library = os.path.normpath(Path(sys.base_prefix) / "lib")
+    entries = os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    if library in map(os.path.normpath, filter(None, entries)):
         env["LD_LIBRARY_PATH"] = library
     return {**env, **(extra or {})}
 
@@ -471,12 +472,12 @@ def resolve_base(repo: Path, requested: str, pull: Mapping) -> str:
     head = _git(repo, "rev-parse", "HEAD")
     if head == head_sha:
         base = _merge_base(repo, f"origin/{pull['base']['ref']}")
+        base = base or _merge_base(repo, pull["base"]["sha"])
         if base == head_sha:
             raise AlreadyMergedError(
                 "The base branch already holds the pull request head (it was merged): nothing is "
                 "compared and the comment stays as it is. Pass the `base` input to compare anyway"
             )
-        base = base or _merge_base(repo, pull["base"]["sha"])
     else:
         base = _merged_base(repo, "HEAD", head_sha)
         if base is None and not _is_shallow(repo):

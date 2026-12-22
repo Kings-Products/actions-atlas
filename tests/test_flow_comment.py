@@ -563,6 +563,12 @@ class ResolveBaseTests(unittest.TestCase):
         with self.assertRaises(fc.AlreadyMergedError):
             fc.resolve_base(self.repo, "", pull_of(head, base_sha=self.fork_point))
 
+    def test_a_merged_head_is_found_through_the_base_commit_without_the_remote_branch(self):
+        head, _ = self.diverge()
+
+        with self.assertRaises(fc.AlreadyMergedError):
+            fc.resolve_base(self.repo, "", pull_of(head, base_sha=head))
+
     def test_a_checkout_that_is_not_the_pull_request_is_refused(self):
         head, tip = self.diverge()
         git(self.repo, "checkout", "-q", "main")
@@ -728,6 +734,13 @@ class ChildProcessTests(unittest.TestCase):
 
         self.assertEqual(env, {"LD_LIBRARY_PATH": own})
 
+    def test_the_library_folder_is_recognised_with_a_trailing_slash(self):
+        own = str(Path(sys.base_prefix) / "lib")
+
+        env = self.child_env(LD_LIBRARY_PATH=f"{own}/")
+
+        self.assertEqual(env, {"LD_LIBRARY_PATH": own})
+
     def test_git_is_told_not_to_start_programs_from_the_checkouts_config(self):
         calls = self.record()
 
@@ -814,6 +827,7 @@ class MainTests(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "base")
         self.base = fc._git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "head")
         self.summary = self.tmp / "summary.md"
         self.engine = Path(sys.executable)
         self.engine_folders: list[Path] = []
