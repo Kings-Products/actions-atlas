@@ -322,6 +322,14 @@ class BrowserSmokeTests(unittest.TestCase):
                     self.assertEqual(result["width"], width)
                     self.assertLessEqual(result["scroll"], width)
 
+    def test_a_job_name_in_the_handoff_dialog_is_text_and_never_markup(self):
+        result = self.run_script("workflows/hostile.html", POPOVER_TEXT)
+
+        self.assertTrue(result["open"])
+        self.assertEqual(result["images"], 0)
+        self.assertFalse(result["pwned"])
+        self.assertIn("x<img/src=1/onerror=window.pwned=1>", result["text"])
+
     def test_one_missing_word_is_enough_to_hide_a_row(self):
         result = self.run_script("index.html", CATALOG)
 
