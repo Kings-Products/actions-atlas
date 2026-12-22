@@ -9,7 +9,8 @@ _DECORATION = re.compile(r"^[^\w]*$")
 _BOILERPLATE = re.compile(
     r"^(?:\d+[.)]\s+)?(?:"
     r"copyright\s+(?:\(c\)|©|\d)"
-    r"|copyright\b.{0,60}?\b(?:authors|contributors|holders|inc|llc|ltd|gmbh|corp|foundation|[12]\d{3})\b"
+    r"|copyright(?:\s+(?:(?-i:[A-Z][\w.,&'-]*)|the|of|by|and|&)){1,6}\s+"
+    r"(?:authors|contributors|holders|inc|llc|ltd|gmbh|corp|foundation|(?:19|20)\d\d)\b"
     r"|\(c\)\s|©|all rights reserved"
     r"|spdx-[\w-]+:"
     r"|(?:this \w+ )?(?:is )?licen[sc]ed (?:to|under)\b"

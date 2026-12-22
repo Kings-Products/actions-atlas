@@ -101,6 +101,9 @@ class LicenceHeaderTests(unittest.TestCase):
             "Redistribution of artifacts to S3.",
             "Copyright Check runs on every PR",
             "Checks that every source file carries the copyright header.",
+            "Copyright checks make sure the authors are listed and the year is 2024.",
+            "Copyright Header 20240101 Check",
+            "Copyright notices are verified by the contributors of each release.",
             "See the license check job for details.",
         ):
             with self.subTest(text):
@@ -113,6 +116,8 @@ class LicenceHeaderTests(unittest.TestCase):
             "Copyright The Foo Authors",
             "Copyright Foo Inc. 2024",
             "Copyright 2024 Foo",
+            "Copyright Foo Bar 2024",
+            "Copyright Foo and Bar Contributors",
             "See the LICENSE file for details.",
             "See the licence for the specific language governing permissions.",
         ):
