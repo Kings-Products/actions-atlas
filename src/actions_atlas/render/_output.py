@@ -10,13 +10,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ._options import OptionsError
 
 MANIFEST_NAME = ".actions-atlas.json"
 _TOOL = "actions-atlas"
+# Every file is written under this short name in its own folder and then renamed onto its target,
+# so the name of a long page never overflows the limit of the file system.
+TEMP_NAME = ".atlas-tmp"
 
 
 def prepare_output(
@@ -86,11 +89,19 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
     spelled_differently = _same_file_names(folder, stale, new_files)
     for name in new_files:
         _check_destination(folder, name, name in previous or name in spelled_differently)
+    temporaries = _temporary_names(new_files)
+    for name in temporaries:
+        if name not in previous and os.path.lexists(_path(folder, name)):
+            raise OptionsError(
+                f"{_path(folder, name)} already exists and was not written by actions-atlas; "
+                "move it away or pick another output folder"
+            )
     folder.mkdir(parents=True, exist_ok=True)
-    _write_manifest(folder, sorted({*previous, *new_files}))
+    _write_manifest(folder, sorted({*previous, *new_files, *temporaries}))
     # On a disk that ignores case, the old spelling of a renamed page is the new page itself:
     # removing it first lets the new spelling be the one that is written.
-    _remove(folder, tuple(spelled_differently.values()))
+    leftovers = tuple(name for name in previous if PurePosixPath(name).name == TEMP_NAME)
+    _remove(folder, (*leftovers, *spelled_differently.values()))
     for name in new_files:
         target = folder.joinpath(*PurePosixPath(name).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +109,12 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
     written = {_identity(folder.joinpath(*PurePosixPath(name).parts)) for name in new_files}
     _remove(folder, tuple(name for name in stale if _identity(_path(folder, name)) not in written))
     _write_manifest(folder, new_files)
+
+
+def _temporary_names(new_files: list[str]) -> list[str]:
+    """The temporary file of every folder the new site writes to, and of the output itself."""
+    folders = {PurePosixPath(name).parent for name in new_files} | {PurePosixPath(".")}
+    return sorted((folder / TEMP_NAME).as_posix() for folder in folders)
 
 
 def _path(folder: Path, name: str) -> Path:
@@ -134,10 +151,18 @@ def _same_file_names(folder: Path, stale: tuple[str, ...], new_files: list[str])
 
 def _replace_file(source: Path, target: Path) -> None:
     """Write `source` to `target` through a new file, so a hard link to the old one is untouched."""
-    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    _publish(target, lambda temporary: shutil.copyfile(source, temporary))
+
+
+def _publish(target: Path, write: Callable[[Path], object]) -> None:
+    """Fill a temporary file next to `target` and move it over; a failure leaves `target` as it was.
+
+    The temporary name is listed in the manifest before the first write, so one left by a build
+    that was killed is removed by the next build, and a file the user put there is never touched.
+    """
+    temporary = target.with_name(TEMP_NAME)
     try:
-        temporary.unlink(missing_ok=True)
-        shutil.copyfile(source, temporary)
+        write(temporary)
         temporary.replace(target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -175,10 +200,11 @@ def _stays_inside(name: object) -> bool:
 
 
 def _write_manifest(folder: Path, names: list[str]) -> None:
-    if (folder / MANIFEST_NAME).is_symlink():
-        raise OptionsError(f"{folder / MANIFEST_NAME} is a symbolic link; remove it")
+    manifest = folder / MANIFEST_NAME
+    if manifest.is_symlink():
+        raise OptionsError(f"{manifest} is a symbolic link; remove it")
     text = json.dumps({"tool": _TOOL, "files": names}, indent=1) + "\n"
-    (folder / MANIFEST_NAME).write_text(text, encoding="utf-8", newline="\n")
+    _publish(manifest, lambda temporary: temporary.write_text(text, encoding="utf-8", newline="\n"))
 
 
 def _check_destination(folder: Path, name: str, listed: bool) -> None:

@@ -501,3 +501,74 @@ class OutputFolderTests(SiteCase):
             if p.is_file() and p.name != MANIFEST_NAME
         )
         self.assertEqual(self.listed(), on_disk)
+
+    def test_a_rebuild_does_not_write_through_a_hard_link_to_the_manifest(self):
+        self.render()
+        linked = self.out.parent / "manifest-copy.json"
+        os.link(self.out / MANIFEST_NAME, linked)
+        before = linked.read_bytes()
+        self.drop("image")
+
+        self.render()
+
+        self.assertEqual(linked.read_bytes(), before)
+        self.assertNotIn("actions/image.html", self.listed())
+
+    def test_a_failure_while_writing_the_manifest_leaves_the_old_one_and_the_pages(self):
+        self.render()
+        before = self.snapshot(self.out)
+        self.drop("image")
+        real = Path.replace
+
+        def fail_for_the_manifest(path, target):
+            if Path(target).name == MANIFEST_NAME:
+                raise OSError("disk full")
+            return real(path, target)
+
+        with mock.patch.object(Path, "replace", fail_for_the_manifest), self.assertRaises(OSError):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), before)
+
+    def test_a_page_with_a_very_long_name_is_written(self):
+        name = "x" * 238
+        (self.root / "actions" / name).mkdir()
+        (self.root / "actions" / name / "action.yml").write_text(self.ACTION, encoding="utf-8")
+        self.model = self.read(repository="acme/tools")
+
+        self.render()
+
+        self.assertEqual(len(f"{name}.html"), 243)
+        self.assertTrue((self.out / "actions" / f"{name}.html").is_file())
+
+    def test_a_temporary_file_left_by_a_killed_build_is_removed_by_the_next_one(self):
+        self.render()
+        manifest = self.out / MANIFEST_NAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        for name in (".atlas-tmp", "actions/.atlas-tmp"):
+            (self.out / name).write_text("half", encoding="utf-8")
+            data["files"].append(name)
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+
+        self.render()
+
+        self.assertFalse((self.out / ".atlas-tmp").exists())
+        self.assertFalse((self.out / "actions" / ".atlas-tmp").exists())
+        self.assertNotIn(".atlas-tmp", " ".join(self.listed()))
+
+    def test_a_file_of_the_user_with_the_temporary_name_is_refused_and_kept(self):
+        self.render()
+        mine = self.out / "actions" / ".atlas-tmp"
+        mine.write_text("mine", encoding="utf-8")
+        before = self.snapshot(self.out)
+
+        with self.assertRaisesRegex(OptionsError, r"actions/\.atlas-tmp"):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), before)
+
+    def test_no_temporary_file_is_left_after_a_build(self):
+        self.render()
+
+        leftovers = [p.name for p in self.out.rglob(".atlas-tmp")]
+        self.assertEqual(leftovers, [])
