@@ -34,10 +34,10 @@ actions-atlas flow path/to/repo --base origin/main
 ## Workflow changes on pull requests
 
 The `flow-comment` action keeps a diagram of the changed workflows in one comment. It needs
-`pull-requests: write` and a checkout with `fetch-depth: 0`. Pin it by commit until the first release.
+`pull-requests: write` and a checkout with `fetch-depth: 0`. Pin it by commit SHA or release tag.
 
 ```yaml
-- uses: Kings-Products/actions-atlas/actions/flow-comment@<commit-sha>
+- uses: Kings-Products/actions-atlas/actions/flow-comment@<commit-sha-or-tag>
 ```
 
 ## Documentation

@@ -108,5 +108,5 @@ The site is published by each release. To publish a text or site fix without one
 Merging into `main` releases, with the type taken from the pull request title: CI creates the tag and
 a GitHub Release with the built wheel and sdist, publishes them on PyPI and publishes the documentation
 site. `[NONE]` releases nothing. The version comes from the git tag, so no file holds it. PyPI trusts
-`main.yml` and the `pypi` environment: renaming either one breaks the publishing. The `README.md` is also
-the PyPI page, so its links are absolute.
+`main.yml` and the `pypi` environment: renaming either one breaks the publishing, and the environment must
+only accept deployments from `main`. The `README.md` is also the PyPI page, so its links are absolute.
