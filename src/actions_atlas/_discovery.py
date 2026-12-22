@@ -10,7 +10,7 @@ from typing import Any
 
 from ._comments import leading_comment
 from ._references import WORKFLOWS_DIR
-from ._yaml import ParseError, jsonable, load_mapping
+from ._yaml import ParseError, jsonable, load_mapping, parse_mapping
 from .model import (
     Action,
     ActionType,
@@ -161,6 +161,7 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
         source=source,
         leading_comment=leading_comment(text),
         env=data.get("env") if isinstance(data.get("env"), dict) else {},
+        settings={k: v for k, v in data.items() if k not in ("name", "on", "jobs")},
     )
 
 
@@ -268,7 +269,16 @@ def _discover_workflows(root: Path) -> tuple[dict[str, Workflow], list[Skipped]]
 def _read_workflow(path: Path, source: str) -> Workflow:
     """Parse one workflow file; anything unexpected is reported as a `ParseError`."""
     try:
-        data, text = load_mapping(path)
+        content = path.read_bytes()
+    except OSError as error:
+        raise ParseError(f"unreadable: {error}") from error
+    return parse_workflow(content, source)
+
+
+def parse_workflow(content: bytes, source: str) -> Workflow:
+    """Parse the bytes of one workflow file; anything unexpected is reported as a `ParseError`."""
+    try:
+        data, text = parse_mapping(content)
         return build_workflow(data, text, source)
     except ParseError:
         raise

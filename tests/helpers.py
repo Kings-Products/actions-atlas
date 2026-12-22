@@ -43,3 +43,31 @@ class RepoCase(unittest.TestCase):
 def action(using: str = "composite", steps: str = "", extra: str = "") -> str:
     body = f"  steps:\n{textwrap.indent(textwrap.dedent(steps), '    ')}" if steps else ""
     return f"name: a\nruns:\n  using: {using}\n{body}\n{extra}"
+
+
+class FlowCase(unittest.TestCase):
+    """Reads two versions of a repository's workflows and compares them."""
+
+    def side(self, files: dict[str, str | bytes]):
+        from actions_atlas._flowfiles import WorkflowFile, read_side
+
+        return read_side(
+            [
+                WorkflowFile(
+                    name,
+                    text.encode("utf-8") if isinstance(text, str) else text,
+                )
+                for name, text in files.items()
+                for text in [textwrap.dedent(text).lstrip("\n") if isinstance(text, str) else text]
+            ]
+        )
+
+    def compare(self, base: dict[str, str], head: dict[str, str]):
+        from actions_atlas._flowdiff import diff_sides
+
+        return diff_sides(self.side(base), self.side(head))
+
+    def compare_one(self, base: str, head: str):
+        diffs = self.compare({"w.yml": base}, {"w.yml": head})
+        self.assertEqual(len(diffs), 1)
+        return diffs[0]

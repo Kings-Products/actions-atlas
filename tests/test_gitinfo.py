@@ -225,3 +225,47 @@ class GitFactsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitBytesTests(unittest.TestCase):
+    def test_a_folder_with_dot_git_is_a_repository_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.assertFalse(gitinfo.is_repository_root(repo))
+            git(repo, "init", "-q")
+
+            self.assertTrue(gitinfo.is_repository_root(repo))
+
+    def test_failing_git_gives_none_and_success_gives_raw_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git(repo, "init", "-q")
+
+            self.assertIsNone(gitinfo.git_bytes(repo, "rev-parse", "--verify", "nope"))
+            self.assertIsInstance(gitinfo.git_bytes(repo, "status", "--porcelain"), bytes)
+
+
+class HardenedCallTests(unittest.TestCase):
+    def test_every_call_switches_off_programs_hooks_fetches_and_locks(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"x")
+        with mock.patch.object(subprocess, "run", return_value=done) as run:
+            gitinfo.git_bytes(Path("/repo"), "status", stdin=b"in")
+
+        args, kwargs = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(args[:2], ["git", "--no-optional-locks"])
+        for option in (
+            "core.fsmonitor=false",
+            f"core.hooksPath={os.devnull}",
+            "protocol.allow=never",
+        ):
+            self.assertIn(option, args)
+        self.assertEqual(args[-3:], ["-C", "/repo", "status"])
+        self.assertEqual(
+            {
+                k: kwargs["env"][k]
+                for k in ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT")
+            },
+            {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_TERMINAL_PROMPT": "0"},
+        )
+        self.assertEqual(kwargs["input"], b"in")
+        self.assertEqual(kwargs["timeout"], 30)

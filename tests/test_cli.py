@@ -46,6 +46,126 @@ def git(repo: Path, *args: str) -> None:
     )
 
 
+class FlowTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        self.write("jobs:\n  a:\n    runs-on: x\n    steps: [{run: a}]\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "base")
+
+    def write(self, jobs: str) -> None:
+        path = self.repo / ".github" / "workflows" / "w.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("name: W\non: push\n" + jobs, encoding="utf-8")
+
+    def test_flow_draws_the_job_added_to_the_working_tree(self):
+        self.write(
+            "jobs:\n  a:\n    runs-on: x\n    steps: [{run: a}]\n  b:\n    needs: a\n    runs-on: x\n    steps: [{run: a}]\n"
+        )
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("```mermaid\nflowchart TD", out)
+        self.assertIn("<b>b</b><br/>1 step<br/>new", out)
+
+    def test_flow_writes_a_file_with_o(self):
+        self.write("jobs:\n  b:\n    runs-on: x\n    steps: []\n")
+        target = self.repo.parent / "flow.md"
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD", "-o", str(target))
+
+        self.assertEqual((code, out), (0, ""))
+        self.assertIn("flowchart TD", target.read_text(encoding="utf-8"))
+
+    def test_flow_with_no_change_prints_nothing_and_succeeds(self):
+        code, out, err = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_flow_with_an_unknown_ref_is_a_usage_error(self):
+        code, out, err = run("flow", str(self.repo), "--base", "nope")
+
+        self.assertEqual((code, out), (USAGE_EXIT_CODE, ""))
+        self.assertIn("unknown git ref 'nope'", err)
+
+    def test_flow_outside_a_git_repository_is_a_usage_error(self):
+        plain = self.repo.parent / "plain"
+        plain.mkdir()
+
+        code, _, err = run("flow", str(plain), "--base", "HEAD")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("not the root of a git repository", err)
+
+    def test_flow_of_a_missing_folder_is_a_usage_error(self):
+        code, _, err = run("flow", "/nonexistent/repo", "--base", "HEAD")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("is not a folder", err)
+
+    def test_flow_takes_neither_repository_nor_config(self):
+        for option in ("--repository", "--config"):
+            with self.subTest(option):
+                code, _, err = run("flow", str(self.repo), "--base", "HEAD", option, "x")
+
+                self.assertEqual(code, USAGE_EXIT_CODE)
+                self.assertIn("unrecognized arguments", err)
+
+    def test_flow_ignores_a_config_file_whoever_broke_it(self):
+        (self.repo / "actions-atlas.yml").write_text("handoffs: [\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "broken config")
+        (self.repo / "actions-atlas.yml").write_text("{}\n", encoding="utf-8")
+        self.write("jobs:\n  b:\n    runs-on: x\n    steps: []\n")
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("flowchart TD", out)
+
+    def test_flow_says_on_stderr_and_in_the_output_that_a_file_could_not_be_read(self):
+        self.write("jobs:\n  b: [\n")
+
+        code, out, err = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertIn("could not be read", out)
+        self.assertIn(
+            "actions-atlas: could not read .github/workflows/w.yml: head: invalid YAML", err
+        )
+
+    def test_flow_reads_the_head_through_no_symlink(self):
+        outside = self.repo.parent / "outside.yml"
+        outside.write_text("on: push\njobs:\n  z: {runs-on: x}\n", encoding="utf-8")
+        (self.repo / ".github" / "workflows" / "link.yml").symlink_to(outside)
+
+        code, out, _ = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual((code, out), (0, ""))
+
+    def test_flow_never_lets_a_file_name_start_a_workflow_command(self):
+        name = "x\n::error::boom\n::set-output name=a::b.yml"
+        (self.repo / ".github" / "workflows" / name).write_text("jobs: [\n", encoding="utf-8")
+
+        code, _, err = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertTrue(err.strip())
+        for line in err.splitlines():
+            self.assertTrue(line.startswith("actions-atlas: "), line)
+
+    def test_flow_requires_a_base(self):
+        code, _, err = run("flow", str(self.repo))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("--base", err)
+
+
 class BuildTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
