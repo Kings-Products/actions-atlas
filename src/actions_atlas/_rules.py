@@ -184,21 +184,27 @@ def _clean_path(text: str) -> str:
 
 
 def _parse_exclude(path: Path, raw: Any) -> tuple[str, ...]:
-    """Validate the `exclude` list: folder names or repository-relative paths."""
+    """Validate the `exclude` list: folder names or repository-relative paths.
+
+    A single name written as `./name` or `name/` points at the root, so it is kept as `./name`;
+    a bare name is a folder of that name at any depth.
+    """
     if not isinstance(raw, list):
         raise ConfigError(f"{path}: exclude must be a list")
     found = []
     for item in raw:
         if not isinstance(item, str):
             raise ConfigError(f"{path}: exclude entries must be strings")
-        text = item.strip().removeprefix("./").rstrip("/")
+        written = item.strip()
+        text = written.removeprefix("./").rstrip("/")
         parts = text.split("/")
         if not text or text.startswith("/") or "\\" in text or ".." in parts or "." in parts:
             raise ConfigError(
                 f"{path}: exclude entry {item!r} must be a folder name or a path below the "
                 "repository root"
             )
-        found.append(text)
+        rooted = written.startswith("./") or written.endswith("/")
+        found.append(f"./{text}" if rooted and len(parts) == 1 else text)
     return tuple(dict.fromkeys(found))
 
 

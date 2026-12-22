@@ -162,7 +162,12 @@ class ExcludeTests(unittest.TestCase):
         self.assertEqual(self.exclude("exclude: []\n"), ())
 
     def test_a_dot_slash_and_trailing_slash_are_dropped_and_repeats_kept_once(self):
-        self.assertEqual(self.exclude("exclude: ['./a/b/', a/b, c/]\n"), ("a/b", "c"))
+        self.assertEqual(self.exclude("exclude: ['./a/b/', a/b, a/b/]\n"), ("a/b",))
+
+    def test_a_single_name_with_a_leading_dot_slash_or_a_trailing_slash_is_a_root_path(self):
+        for entry in ("./examples", "examples/", "./examples/"):
+            with self.subTest(entry):
+                self.assertEqual(self.exclude(f"exclude: ['{entry}']\n"), ("./examples",))
 
     def test_exclude_that_is_not_a_list_raises_a_config_error(self):
         for value in ("dist", "null", "{a: 1}"):

@@ -50,8 +50,8 @@ def discover(root: Path, exclude: Sequence[str] = EXCLUDED_DIRS) -> Discovery:
     Args:
         root: The repository folder.
         exclude: Folders to leave out when looking for actions: a name without a slash matches a
-            folder of that name at any depth, anything else is a path from `root`. `.git` is always
-            left out.
+            folder of that name at any depth, anything else (`./name` too) is a path
+            from `root`. `.git` is always left out.
     """
     actions, skipped_actions = _discover_actions(root, exclude)
     workflows, skipped_workflows = _discover_workflows(root)
@@ -283,7 +283,7 @@ def _unexpected(error: Exception) -> str:
 def _walk(root: Path, exclude: Sequence[str]) -> Iterator[Path]:
     """Yield every file below `root` in sorted order, without entering the excluded folders."""
     names = {entry for entry in exclude if "/" not in entry} | {ALWAYS_EXCLUDED}
-    paths = {entry for entry in exclude if "/" in entry}
+    paths = {entry.removeprefix("./") for entry in exclude if "/" in entry}
     for current, dirs, files in os.walk(root):
         here = os.path.relpath(current, root).replace(os.sep, "/")
         prefix = "" if here == "." else f"{here}/"

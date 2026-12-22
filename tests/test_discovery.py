@@ -198,6 +198,13 @@ class ActionDiscoveryTests(RepoCase):
 
         self.assertEqual(list(found.actions), ["other/docs/examples"])
 
+    def test_a_root_path_of_one_name_leaves_deeper_folders_of_that_name(self):
+        self.write({"examples/action.yml": action(), "docs/examples/action.yml": action()})
+
+        found = discover(self.root, ["./examples"])
+
+        self.assertEqual(list(found.actions), ["docs/examples"])
+
     def test_the_git_folder_is_left_out_even_when_the_list_is_empty(self):
         self.write({".git/x/action.yml": action(), "ok/action.yml": action()})
 
