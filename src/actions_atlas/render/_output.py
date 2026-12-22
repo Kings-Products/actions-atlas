@@ -54,6 +54,10 @@ def prepare_output(
     if not any(folder.iterdir()):
         return ()
     manifest = folder / MANIFEST_NAME
+    if manifest.is_symlink():
+        raise OptionsError(
+            f"{manifest} is a symbolic link; remove it or pick another output folder"
+        )
     if not manifest.is_file():
         raise OptionsError(
             f"{output} is not empty and was not made by actions-atlas; pick an empty folder"
@@ -70,21 +74,22 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
         previous: What `prepare_output` returned.
 
     Raises:
-        OptionsError: A path the new site needs is a symbolic link or has the wrong type.
+        OptionsError: A path the new site needs is a symbolic link, has the wrong type, or is a
+            file that no earlier build wrote.
     """
     folder = output.resolve()
     new_files = sorted(
         path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()
     )
     for name in new_files:
-        _check_destination(folder, name)
+        _check_destination(folder, name, name in previous)
     folder.mkdir(parents=True, exist_ok=True)
     _write_manifest(folder, sorted({*previous, *new_files}))
-    _remove(folder, previous)
     for name in new_files:
         target = folder.joinpath(*PurePosixPath(name).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(staged / name, target)
+    _remove(folder, tuple(name for name in previous if name not in new_files))
     _write_manifest(folder, new_files)
 
 
@@ -120,12 +125,20 @@ def _stays_inside(name: object) -> bool:
 
 
 def _write_manifest(folder: Path, names: list[str]) -> None:
+    if (folder / MANIFEST_NAME).is_symlink():
+        raise OptionsError(f"{folder / MANIFEST_NAME} is a symbolic link; remove it")
     text = json.dumps({"tool": _TOOL, "files": names}, indent=1) + "\n"
     (folder / MANIFEST_NAME).write_text(text, encoding="utf-8", newline="\n")
 
 
-def _check_destination(folder: Path, name: str) -> None:
-    """Refuse a file whose path crosses a symbolic link or a file where a folder is needed."""
+def _check_destination(folder: Path, name: str, listed: bool) -> None:
+    """Refuse a file whose path crosses a link, or that would replace a file nobody listed.
+
+    Args:
+        folder: The output folder.
+        name: Path of the file to write, relative to `folder`.
+        listed: Whether the previous build's manifest lists `name`.
+    """
     parts = PurePosixPath(name).parts
     current = folder
     for index, part in enumerate(parts):
@@ -138,6 +151,11 @@ def _check_destination(folder: Path, name: str) -> None:
         if current.exists() and current.is_dir() != (not last):
             kind = "a folder" if current.is_dir() else "a file"
             raise OptionsError(f"{current} is {kind}, which the site needs to be the other way")
+        if last and current.exists() and not listed:
+            raise OptionsError(
+                f"{current} already exists and was not written by actions-atlas; move it away "
+                "or pick another output folder"
+            )
 
 
 def _remove(folder: Path, names: tuple[str, ...]) -> None:

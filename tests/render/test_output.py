@@ -1,5 +1,6 @@
 import json
 import tempfile
+import shutil
 from pathlib import Path
 from unittest import mock
 
@@ -255,3 +256,126 @@ class OutputFolderTests(SiteCase):
         self.render(style=self.out / "assets" / "style.css")
 
         self.assertIn("--accent: red", (self.out / "assets" / "style.css").read_text())
+
+    def test_a_file_of_the_user_where_a_new_page_goes_is_refused_and_kept(self):
+        source = self.root / "actions" / "image" / "action.yml"
+        text = source.read_text(encoding="utf-8")
+        self.drop("image")
+        self.render()
+        mine = self.out / "actions" / "image.html"
+        mine.write_text("mine", encoding="utf-8")
+        listed = self.listed()
+        source.write_text(text, encoding="utf-8")
+        self.model = self.read(repository="acme/tools")
+
+        with self.assertRaisesRegex(OptionsError, "actions/image.html"):
+            self.render()
+
+        self.assertEqual(mine.read_text(encoding="utf-8"), "mine")
+        self.assertEqual(self.listed(), listed)
+
+    def test_a_refused_rebuild_changes_nothing_in_the_folder(self):
+        source = self.root / "actions" / "image" / "action.yml"
+        text = source.read_text(encoding="utf-8")
+        self.drop("image")
+        self.render()
+        (self.out / "actions" / "image.html").write_text("mine", encoding="utf-8")
+        before = self.snapshot(self.out)
+        source.write_text(text, encoding="utf-8")
+        self.model = self.read(repository="acme/tools")
+
+        with self.assertRaises(OptionsError):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), before)
+
+    def test_a_manifest_that_is_a_link_is_refused_and_its_target_kept(self):
+        self.render()
+        target = self.out.parent / "elsewhere.json"
+        shutil.move(self.out / MANIFEST_NAME, target)
+        (self.out / MANIFEST_NAME).symlink_to(target)
+        before = target.read_bytes()
+
+        with self.assertRaisesRegex(OptionsError, "symbolic link"):
+            self.render()
+
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_a_listed_file_below_a_linked_folder_is_left_alone_when_nothing_replaces_it(self):
+        self.render()
+        elsewhere = self.out.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "tag.html").write_text("keep", encoding="utf-8")
+        for page in (self.out / "actions" / "git").iterdir():
+            page.unlink()
+        (self.out / "actions" / "git").rmdir()
+        (self.out / "actions" / "git").symlink_to(elsewhere)
+        self.drop("git/tag", "git/untag")
+
+        self.render()
+
+        self.assertEqual((elsewhere / "tag.html").read_text(encoding="utf-8"), "keep")
+
+    def test_the_manifest_lists_every_file_even_when_the_copy_stops_halfway(self):
+        calls = []
+        real = shutil.copyfile
+
+        def stop_on_the_third(source, target):
+            calls.append(target)
+            if len(calls) == 3:
+                raise OSError("disk full")
+            return real(source, target)
+
+        with (
+            mock.patch("shutil.copyfile", side_effect=stop_on_the_third),
+            self.assertRaises(OSError),
+        ):
+            self.render()
+
+        on_disk = {
+            p.relative_to(self.out).as_posix()
+            for p in self.out.rglob("*")
+            if p.is_file() and p.name != MANIFEST_NAME
+        }
+        self.assertTrue(on_disk)
+        self.assertLessEqual(on_disk, set(self.listed()))
+
+    def test_a_file_read_through_a_link_that_sits_in_the_folder_makes_it_refused(self):
+        elsewhere = self.out.parent / "elsewhere"
+        elsewhere.mkdir()
+        rules = elsewhere / "rules.yml"
+        rules.write_text("handoffs: []\n", encoding="utf-8")
+        self.out.mkdir()
+        link = self.out / "rules.yml"
+        link.symlink_to(rules)
+
+        with self.assertRaisesRegex(OptionsError, "rules.yml"):
+            build_site(
+                self.model,
+                self.out,
+                source_root=self.root,
+                read_files=[self.out.resolve() / "rules.yml"],
+            )
+
+    def test_a_manifest_entry_with_a_drive_letter_is_refused(self):
+        self.render()
+        manifest = self.out / MANIFEST_NAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["files"].append("C:/Windows/win.ini")
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "outside"):
+            self.render()
+
+    def test_a_manifest_written_by_another_tool_is_refused(self):
+        self.render()
+        manifest = self.out / MANIFEST_NAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["tool"] = "something-else"
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        before = self.snapshot(self.out)
+
+        with self.assertRaisesRegex(OptionsError, "not a manifest"):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), before)
