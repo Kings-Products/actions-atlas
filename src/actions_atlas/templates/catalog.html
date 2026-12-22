@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block main %}
+{% macro row(entry) %}
+<a class="cat-row{{ ' is-dep' if entry.deprecated else '' }}" href="{{ entry.href }}" data-name="{{ entry.key }}" data-short="{{ entry.short }}" data-prefix="{{ entry.prefix }}" data-desc="{{ entry.description }}" data-inputs="{{ entry.inputs }}">
+  <span class="cat-name" data-hl-name>{% if entry.prefix %}<span class="pre">{{ entry.prefix }}</span>{% endif %}{{ entry.short }}</span>
+  <span class="cat-desc"{% if entry.description %} data-hl-desc{% endif %}>{{ entry.description }}</span>
+  <span class="cat-marks">
+    {% for mark in entry.marks %}
+    {% if mark.deprecated_target %}
+    <span class="tag dep">Deprecated → <span class="mono">{{ mark.deprecated_target }}</span></span>
+    {% else %}
+    <span class="tag{{ ' mono' if mark.mono else '' }}">{{ mark.text }}</span>
+    {% endif %}
+    {% endfor %}
+  </span>
+</a>
+{% endmacro %}
+<div class="catalog" data-catalog>
+  <p class="eyebrow">Catalog</p>
+  <h1 class="title">{{ page.title }}</h1>
+  {% if page.summary %}
+  <p class="abstract">{{ page.summary }}</p>
+  {% endif %}
+  {% if page.sections %}
+  <div class="search" role="search">
+    <label for="c-q">Search actions and workflows</label>
+    <div class="search-box">
+      {{ icon('search') }}
+      <input id="c-q" type="search" autocomplete="off" spellcheck="false" placeholder="Name, description or input">
+      <button type="button" class="btn" data-clear hidden>Clear</button>
+      <span class="kbd" aria-hidden="true">/</span>
+    </div>
+    <p class="cat-status" aria-live="polite"></p>
+  </div>
+  {% endif %}
+  {% for section in page.sections %}
+  <section class="cat-section" aria-labelledby="{{ section.id }}">
+    <h2 class="cat-h2" id="{{ section.id }}">{{ section.title }} <span class="count" data-section-count data-total="{{ section.count }}">{{ section.count }}</span></h2>
+    {% for group in section.groups %}
+    <div data-cat-group>
+      {% if group.label %}
+      <h3 class="cat-h3">{% if group.label.endswith("/") %}<span class="mono">{{ group.label }}</span>{% else %}{{ group.label }}{% endif %}<span class="count">{{ group.rows|length }}</span></h3>
+      {% endif %}
+      {% for entry in group.rows %}
+      {{ row(entry) }}
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if page.sections %}
+  <div class="empty" hidden>
+    <h2>No actions or workflows match “<span data-empty-term></span>”</h2>
+    <p>Search looks at names, descriptions and input names. Check the spelling or search a shorter part of the name.</p>
+    <button type="button" class="btn" data-clear>Clear search</button>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

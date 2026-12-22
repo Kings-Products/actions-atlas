@@ -1,0 +1,16 @@
+{% from "partials/section.html" import section_frame %}
+{% call section_frame(section) %}
+<div class="ptable jobs">
+  <div class="ptable-head"><span>Scope</span><span>Permissions</span></div>
+  <div class="prow">
+    <div class="pname"><span class="mono">Workflow default</span></div>
+    <div class="perm">{% for tag in section.body.workflow %}<span class="tag mono">{{ tag }}</span>{% endfor %}</div>
+  </div>
+  {% if section.body.caller %}
+  <div class="prow">
+    <div class="pname"><span class="mono">Caller grants</span></div>
+    <div class="perm">{% for tag in section.body.caller %}<span class="tag mono">{{ tag }}</span>{% endfor %}</div>
+  </div>
+  {% endif %}
+</div>
+{% endcall %}

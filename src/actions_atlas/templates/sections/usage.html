@@ -1,0 +1,9 @@
+{% from "partials/section.html" import section_frame %}
+{% from "partials/code_block.html" import code_block %}
+{% call section_frame(section) %}
+<div class="usage">
+  {% for block in section.body.blocks %}
+  {{ code_block(block) }}
+  {% endfor %}
+</div>
+{% endcall %}

@@ -1,0 +1,4 @@
+{% from "partials/icons.html" import icon %}
+{% macro runner(r) %}
+<span class="rn" title="{{ r.title }}">{% if r.icon %}{{ icon(r.icon) }}{% endif %}<span class="t">{{ r.label }}</span></span>
+{% endmacro %}

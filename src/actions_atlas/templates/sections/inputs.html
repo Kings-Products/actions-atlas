@@ -1,0 +1,75 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/section.html" import section_frame %}
+{% from "partials/params.html" import head, input_row, required_tag %}
+{% set body = section.body %}
+{% call section_frame(section) %}
+{% if body.mode == 'single' %}
+{% set row = body.row %}
+<div class="pdef" id="{{ row.id }}">
+  <div class="pline">
+    <span class="pname"><a href="#{{ row.id }}">{{ row.name }}</a></span>
+    {% if row.required %}<span class="tag req">Required</span>{% else %}<span class="tag">Optional</span>{% endif %}
+    {% if row.type %}<span class="pval">{{ row.type }}</span>{% endif %}
+    {% if row.default is not none %}<span class="pval">default <code>{{ row.default }}</code></span>{% endif %}
+  </div>
+  {% if row.description %}
+  <p class="pdesc">{{ row.description }}</p>
+  {% endif %}
+</div>
+{% elif body.mode == 'table' %}
+<div class="ptable{{ ' typed' if body.typed else '' }}">
+  {{ head(body.typed) }}
+  {% set split = body.required and body.optional %}
+  {% if split %}
+  <div class="subhead">Required <span class="count">{{ body.required|length }}</span></div>
+  {% endif %}
+  {% for row in body.required %}
+  {{ input_row(row, body.typed, false) }}
+  {% endfor %}
+  {% if split %}
+  <div class="subhead">Optional <span class="count">{{ body.optional|length }}</span></div>
+  {% endif %}
+  {% for row in body.optional %}
+  {{ input_row(row, body.typed, false) }}
+  {% endfor %}
+</div>
+{% else %}
+<div data-ifilter data-total="{{ body.total }}">
+  <div class="ifilter">
+    <div class="field">
+      <label for="{{ body.id }}-name">Filter by name</label>
+      <input id="{{ body.id }}-name" class="input" type="search" placeholder="Name" autocomplete="off">
+    </div>
+    {% if body.types %}
+    <div class="field" role="radiogroup" aria-labelledby="{{ body.id }}-type-label">
+      <span class="flabel" id="{{ body.id }}-type-label">Type</span>
+      <div class="seg">
+        <label><input type="radio" name="{{ body.id }}-type" value="all" checked>All <span class="n">{{ body.total }}</span></label>
+        {% for type, count in body.types %}
+        <label><input type="radio" name="{{ body.id }}-type" value="{{ type }}">{{ type }} <span class="n">{{ count }}</span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  <p class="istatus" aria-live="polite"></p>
+  <div class="ptable{{ ' typed' if body.typed else '' }}">
+    {{ head(body.typed) }}
+    {% for group in body.groups %}
+    <div data-igroup>
+      <button type="button" class="igroup-head" aria-expanded="true" aria-controls="{{ group.id }}">{{ icon('chevron') }}{{ group.label }}<span class="count" data-gcount data-total="{{ group.rows|length }}">{{ group.rows|length }}</span></button>
+      <div class="igroup-body" id="{{ group.id }}">
+        {% for row in group.rows %}
+        {{ input_row(row, body.typed, true) }}
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="iempty" hidden>
+    <p>No inputs match this filter.</p>
+    <button type="button" class="btn" data-ireset>Reset filter</button>
+  </div>
+</div>
+{% endif %}
+{% endcall %}

@@ -1,0 +1,59 @@
+{% from "partials/icons.html" import icon %}
+{% set sb = shell.sidebar %}
+{% macro item(entry) %}
+<li data-name="{{ entry.name }}">
+  <a class="sb-link{{ ' is-dep' if entry.deprecated else '' }}" href="{{ entry.href }}"{% if entry.current %} aria-current="page"{% endif %}>{{ entry.label }}</a>
+</li>
+{% endmacro %}
+<div class="sb-col">
+  <div class="mtop">
+    <a class="sb-repo" href="{{ sb.home_href }}">{{ sb.site_name }}</a>
+    <button type="button" class="btn" data-menu aria-expanded="false" aria-controls="s-nav">{{ icon('menu') }}<span class="label">Menu</span></button>
+  </div>
+  <nav class="sidebar" id="s-nav" aria-label="Reference">
+    <div class="sb-head">
+      <div class="sb-id">
+        <a class="sb-repo" href="{{ sb.home_href }}">{{ sb.site_name }}</a>
+        {% if sb.version %}
+        <span class="sb-ver">{{ sb.version }}</span>
+        {% endif %}
+      </div>
+      <button type="button" class="btn theme-btn" data-theme-toggle aria-pressed="false">{{ icon('moon') }}<span class="label">Dark</span></button>
+    </div>
+    {% if sb.with_filter %}
+    <div class="sb-filter">
+      <label for="s-filter">Filter</label>
+      <input id="s-filter" class="input" type="search" placeholder="Name" autocomplete="off">
+    </div>
+    {% endif %}
+    {% if sb.action_count %}
+    <h2 class="sb-title">Actions <span class="n">{{ sb.action_count }}</span></h2>
+    <ul class="sb-list">
+      {% for folder in sb.folders %}
+      <li class="sb-folder-item">
+        <button type="button" class="sb-folder" aria-expanded="{{ 'true' if folder.open else 'false' }}" aria-controls="{{ folder.id }}">{{ icon('chevron') }}<span class="label">{{ folder.label }}</span><span class="n">{{ folder.items|length }}</span></button>
+        <ul class="sb-list sb-sub" id="{{ folder.id }}"{% if not folder.open %} hidden{% endif %}>
+          {% for entry in folder.items %}
+          {{ item(entry) }}
+          {% endfor %}
+        </ul>
+      </li>
+      {% endfor %}
+      {% for entry in sb.root_actions %}
+      {{ item(entry) }}
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if sb.workflow_count %}
+    <h2 class="sb-title">Workflows <span class="n">{{ sb.workflow_count }}</span></h2>
+    <ul class="sb-list">
+      {% for entry in sb.workflows %}
+      {{ item(entry) }}
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if sb.with_filter %}
+    <p class="sb-empty" hidden>No matching names.</p>
+    {% endif %}
+  </nav>
+</div>

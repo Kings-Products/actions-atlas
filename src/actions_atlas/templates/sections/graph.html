@@ -1,0 +1,60 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/section.html" import section_frame %}
+{% from "partials/job_card.html" import job_card %}
+{% set graph = section.body %}
+{% call section_frame(section) %}
+<div data-graph>
+  <div class="graph-tools">
+    <div class="legend">
+      {% for item in graph.legend %}
+      {% if item.kind == 'swatch' %}
+      <span class="item"><span class="swatch{{ ' os-' ~ item.os_class if item.os_class else '' }}">{{ icon(item.icon) }}</span>{{ item.label }}</span>
+      {% elif item.kind == 'mark' %}
+      <span class="item"><span class="mk">{{ item.mark }}</span>{{ item.label }}</span>
+      {% elif item.kind == 'line' %}
+      <span class="item"><svg class="lsample" viewBox="0 0 28 8" width="28" height="8" aria-hidden="true"><path d="M1 4H27"{% if item.dashed %} stroke-dasharray="4 3"{% endif %}/></svg>{{ item.label }}</span>
+      {% else %}
+      <span class="item"><span class="hmark {{ item.icon }} demo">{{ icon(item.icon) }}</span>{{ item.label }}</span>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% if graph.expand_all %}
+    <button type="button" class="btn" data-expand-all aria-pressed="false">Expand all</button>
+    {% endif %}
+  </div>
+  <figure class="graph-figure">
+    <div class="gctl" role="group" aria-label="Zoom">
+      <button type="button" class="btn" data-zoom="out" aria-label="Zoom out">{{ icon('minus') }}</button>
+      <span class="gpct" aria-live="polite">100%</span>
+      <button type="button" class="btn" data-zoom="in" aria-label="Zoom in">{{ icon('plus') }}</button>
+      <button type="button" class="btn" data-zoom="fit">{{ icon('fit') }}<span>Fit</span></button>
+    </div>
+    <div class="gview" tabindex="0" aria-label="Job graph; scrolls sideways when wider than the page">
+      <div class="gzoom">
+        <div class="jgraph" style="--graph-cols: {{ graph.columns_css }}; --job-w: {{ graph.job_width }}px; --pad-top: {{ graph.pad_top }}px; --pad-bottom: {{ graph.pad_bottom }}px" role="group" aria-label="Jobs in execution order: {{ graph.order_label }}">
+          <svg class="graph-edges" aria-hidden="true"></svg>
+          {% for column in graph.columns %}
+          {% if column.terminals %}
+          <div class="gcol gterms">
+            {% for term in column.terminals %}
+            <button type="button" class="term term-{{ term.side }}" data-side="{{ term.side }}" data-i="{{ term.index }}" data-job="{{ term.job }}" aria-haspopup="dialog" aria-label="{{ term.kind_label }}: {{ term.name }}"><span class="term-k">{{ icon(term.icon) }}{{ term.kind_label }}</span><span class="term-n">{{ term.name }}</span></button>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="gcol">
+            {% for card in column.cards %}
+            {{ job_card(card) }}
+            {% endfor %}
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <p class="gmore" hidden>Scroll sideways for more {{ icon('arrow') }}</p>
+    <div class="gpop" role="dialog" aria-modal="false" hidden></div>
+  </figure>
+  <script type="application/json" class="gjson">{{ graph.data_json }}</script>
+  <p class="graph-caption">{{ graph.caption }}</p>
+</div>
+{% endcall %}

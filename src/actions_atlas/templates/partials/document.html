@@ -1,0 +1,45 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/toc.html" import toc %}
+{% set header = page.header %}
+<div class="doc">
+  {% if page.banner %}
+  <div class="banner span-all" role="note">
+    {{ icon('alert') }}
+    <p><strong>Deprecated.</strong> Use <a class="id" href="{{ page.banner.href }}">{{ page.banner.target }}</a> instead.</p>
+    <a class="go" href="{{ page.banner.href }}">Go to {{ page.banner.target }} {{ icon('arrow') }}</a>
+  </div>
+  {% endif %}
+  <div class="col-main">
+    <details class="mtoc">
+      <summary>On this page {{ icon('chevron') }}</summary>
+      {{ toc(page.toc) }}
+    </details>
+    <header>
+      <p class="eyebrow">{{ header.eyebrow }}</p>
+      <h1 class="title{{ ' is-dep' if header.deprecated else '' }}">{% if header.prefix %}<span class="prefix">{{ header.prefix }}</span>{% endif %}<span class="name">{{ header.title }}</span></h1>
+      {% if header.abstract %}
+      <div class="abstract">{{ header.abstract }}</div>
+      {% endif %}
+      <dl class="meta">
+        {% for entry in header.meta %}
+        <div>
+          <dt>{{ entry.label }}</dt>
+          {% if entry.link %}
+          <dd><a href="{{ entry.link.href }}" target="_blank" rel="noopener">{{ entry.link.text }} {{ icon('external') }}</a></dd>
+          {% elif entry.runners %}
+          <dd><span class="runners">{% for runner in entry.runners %}<span class="rn-{{ runner.os }}" title="{{ runner.title }}">{{ icon(runner.os) }}</span>{% endfor %}</span></dd>
+          {% else %}
+          <dd>{{ entry.text }}</dd>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </dl>
+    </header>
+    {% for section in page.sections %}
+    {% include "sections/" ~ section.kind ~ ".html" %}
+    {% endfor %}
+  </div>
+  <aside class="col-side sticky">
+    {{ toc(page.toc) }}
+  </aside>
+</div>
