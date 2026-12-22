@@ -67,7 +67,9 @@ def words(text):
 
 def missing_text(source, html):
     """Whether the page has no text of its own, or its built version lost some of the words."""
-    text = re.sub(r"\]\([^)]*\)|\{[^}]*\}|<[^>]*>", " ", prose(source))
+    # An image's text and an admonition's type are not in the built page's text.
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)|^ *(?:!!!|\?\?\?\+?) *\w+", " ", prose(source), flags=re.M)
+    text = re.sub(r"\]\([^)]*\)|\{[^}]*\}|<[^>]*>", " ", text)
     article = re.search(r"<article.*?</article>", html, re.S)
     shown = set(words(re.sub(r"<[^>]*>", " ", article[0]))) if article else set()
     return len(words(text)) < 20 or not set(words(text)) <= shown

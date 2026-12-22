@@ -67,7 +67,7 @@ See [Handoffs](../features/handoffs.md) for what each one means.
 | `kind` | What it is |
 |---|---|
 | `run-artifact` | An artifact of the run, or one read from another run |
-| `release-asset`, `pages` | From the [built-in rules](../features/handoffs.md#rules) |
+| `release-asset`, `pages` | From the [built-in rules](../features/handoffs.md#rules), or a rule of your own |
 | Any other text | From a rule of your own |
 
 | `via` | Where the step is |

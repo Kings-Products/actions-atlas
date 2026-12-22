@@ -59,7 +59,7 @@ not a removal plus an addition. A version label shortens only a 40-character com
 | Box | A job: name, what it does (called workflow, the action of a single step, or the step count) and the change |
 | Order | Jobs follow `needs` |
 | Edge | A `needs`. One that other edges already imply is not drawn (up to 300 jobs) |
-| Edge label | The job's `if`, on its first incoming edge, without the `github.event.` and `needs.<job>.outputs.` prefixes, cut at 60 characters |
+| Edge label | The job's `if`, on its first incoming edge, without a leading `github.event.` and the `needs.<job>.outputs.` prefixes, cut at 60 characters |
 | `needs unknown job` | A `needs` that names no job of that file |
 | Green, amber, red dashed | New, changed, removed. The state is always written in words too |
 
