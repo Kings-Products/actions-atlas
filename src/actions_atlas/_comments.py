@@ -31,6 +31,7 @@ _BOILERPLATE = re.compile(
     r")",
     re.I,
 )
+_CLOSING_FRAME = re.compile(r"\s+#+$")
 _GENERATED_MARKER = re.compile(r"\bDO NOT EDIT\b")
 _DIRECTIVE = re.compile(r"^(yaml-language-server|yamllint|zizmor|shellcheck|vim|-\*-)", re.I)
 
@@ -67,7 +68,7 @@ def _comment_block(lines: list[str], start: int) -> tuple[str | None, int | None
     for index in range(start, len(lines)):
         line = lines[index].rstrip()
         if line.startswith("#"):
-            body = line.lstrip("#").strip()
+            body = _CLOSING_FRAME.sub("", line.lstrip("#")).strip()
             if not body or _DECORATION.match(body):
                 paragraphs.append([])
             elif not _DIRECTIVE.match(body):

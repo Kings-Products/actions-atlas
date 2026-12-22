@@ -82,6 +82,19 @@ class LicenceHeaderTests(unittest.TestCase):
             with self.subTest(header.splitlines()[0]):
                 self.assertIsNone(comment(header + "\non: push\n"))
 
+    def test_a_header_inside_a_box_of_hashes_is_not_a_description(self):
+        frame = "#" * 40
+        boxed = "\n".join(
+            [frame]
+            + [
+                f"# {line[2:]:<36} #" if line != "#" else f"#{' ' * 38}#"
+                for line in APACHE.splitlines()
+            ]
+            + [frame]
+        )
+
+        self.assertIsNone(comment(boxed + "\non: push\n"))
+
     def test_the_description_after_name_is_found_behind_a_licence_header(self):
         for header in (APACHE, ASF, MIT, BSD, GPL):
             with self.subTest(header.splitlines()[0]):
