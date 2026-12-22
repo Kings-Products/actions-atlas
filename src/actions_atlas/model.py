@@ -110,7 +110,8 @@ class Handoff:
     condition: str | None = None
     """The `if` of the step, kept for run artifacts."""
     uncertain: bool = False
-    """Whether the row rests on a guess: the name of an uploaded artifact holds an expression."""
+    """Whether the row rests on a guess: an uploaded artifact's name holds an expression, or the run an
+    entry reads from is only known at run time."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form; `if` and `uncertain` are present only when set."""

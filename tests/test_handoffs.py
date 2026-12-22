@@ -903,6 +903,23 @@ class OtherRunTests(RepoCase):
 
                 self.assertEqual(entry_names(handoffs), [("use", label)])
 
+    def test_an_entry_from_a_literal_run_or_repository_is_certain(self):
+        for inputs in ({"run-id": "123"}, {"repository": "other/repo", "run-id": "${{ x.y }}"}):
+            with self.subTest(inputs):
+                handoffs = self.read_job(download(name="dist", **inputs, **{"github-token": "t"}))
+
+                self.assertFalse(handoffs.entries[0].uncertain)
+
+    def test_an_entry_from_a_run_known_only_at_run_time_is_uncertain(self):
+        for inputs in (
+            {"run-id": "${{ steps.find.outputs.id }}"},
+            {"repository": "${{ inputs.r }}"},
+        ):
+            with self.subTest(inputs):
+                handoffs = self.read_job(download(name="dist", **inputs, **{"github-token": "t"}))
+
+                self.assertTrue(handoffs.entries[0].uncertain)
+
     def test_a_run_id_that_is_the_current_run_reads_this_run(self):
         step = download(
             name="dist", **{"run-id": "${{ github.run_id }}", "github-token": "${{ github.token }}"}

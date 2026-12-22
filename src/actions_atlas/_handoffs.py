@@ -444,7 +444,11 @@ def _traced_ids(ids: str) -> tuple[tuple[str, str], ...]:
 
 
 def _foreign_entry(step: _Step, context: Context, where: str, job: str) -> Handoff:
-    """Return the entry for a download that brings in artifacts of another run."""
+    """Return the entry for a download that brings in artifacts of another run.
+
+    It is a guess when the run is only known at run time: an expression such as a step output may
+    well be the current run. A literal run id, or a literal other repository, is certain.
+    """
     label = next(
         (
             text
@@ -454,12 +458,16 @@ def _foreign_entry(step: _Step, context: Context, where: str, job: str) -> Hando
         ANY_ARTIFACT,
     )
     condition = step.body.get("if")
+    repository = _given(step, "repository", context) or ""
+    elsewhere = bool(repository) and not has_expression(repository)
+    run_id = _given(step, "run-id", context) or ""
     return Handoff(
         job,
         HandoffKind.RUN_ARTIFACT,
         label,
         where,
         None if condition is None else to_str(condition),
+        uncertain=not elsewhere and (has_expression(run_id) or has_expression(repository)),
     )
 
 

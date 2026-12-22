@@ -111,7 +111,9 @@ Notes:
   than `${{ github.run_id }}`, or a `repository` other than this one or `${{ github.repository }}`)
   takes none of this run's artifacts and makes no edge. It is an `entry` of kind `run-artifact`, named
   by its `name`, else its `pattern`, else its `artifact-ids`, else `*`. The action reads `run-id` and
-  `repository` only together with a `github-token`, so without one the step reads this run.
+  `repository` only together with a `github-token`, so without one the step reads this run. The entry
+  is `uncertain` when the run is only known at run time (a `run-id` or `repository` that is an
+  expression, such as a step output, which may well be the current run).
 - `artifact-ids` takes only what it can be traced to: an item `${{ needs.<job>.outputs.<x> }}`
   whose output is exactly `${{ steps.<id>.outputs.artifact-id }}` of an upload step with that `id` in
   that job. Any other id takes no file, and an upload nothing else downloads stays an exit.
@@ -125,8 +127,9 @@ Notes:
   `${{ needs.<job>.outputs.<x> }}` is first read as the text that job output holds, so a job that
   publishes the name of its artifact as an output is matched by writing the same expression.
 - `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only because an
-  expression in a name stands for any text, and on a `run-artifact` exit whose name holds an
-  expression: both rest on a guess about a name known only at run time.
+  expression in a name stands for any text, on a `run-artifact` exit whose name holds an expression,
+  and on an entry from another run that is only known at run time: each rests on a guess about a value
+  known only when the workflow runs.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
   matched by a rule. An `entry` is a file brought into the run by a rule. `via` is the local action a
   rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for
