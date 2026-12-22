@@ -1,10 +1,10 @@
 ## Infos
 
-<!-- Delete this section when there is no issue or card. -->
+<!-- Delete this section when there is no issue. -->
 
 | Type | Link |
 |---|---|
-| Issue | #<number> |
+| Issue | Fixes #<number> |
 
 ## Overview
 
