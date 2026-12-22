@@ -1,0 +1,15 @@
+{% from "partials/icons.html" import icon %}
+{% macro code_block(block) %}
+<div class="code">
+  <div class="code-head">
+    <span>{{ block.title }}</span>
+    <div class="code-tools">
+      {% if block.hidden_count %}
+      <button type="button" class="btn opt-toggle" data-opt-toggle aria-expanded="false" aria-controls="{{ block.id }}" data-count="{{ block.hidden_count }}">{{ icon('chevron') }}<span class="label">Show optional inputs ({{ block.hidden_count }})</span></button>
+      {% endif %}
+      <button type="button" class="btn" data-copy="{{ block.id }}" aria-label="Copy {{ block.title }}">{{ icon('copy') }}<span class="label">Copy</span></button>
+    </div>
+  </div>
+  <pre><code id="{{ block.id }}">{{ block.html }}</code></pre>
+</div>
+{% endmacro %}

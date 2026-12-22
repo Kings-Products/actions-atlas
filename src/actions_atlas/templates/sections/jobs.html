@@ -1,0 +1,22 @@
+{% from "partials/section.html" import section_frame %}
+{% from "partials/runner.html" import runner %}
+{% call section_frame(section) %}
+{% for job in section.body.jobs %}
+<div class="jobinfo" id="{{ job.anchor }}">
+  <h3>{{ job.id }}</h3>
+  <dl class="jd-meta">
+    {% for fact in job.facts %}
+    <div{% if fact.wide %} class="wide"{% endif %}>
+      <dt>{{ fact.label }}</dt>
+      <dd>
+        {%- if fact.kind == 'runner' %}{{ runner(fact.runner) }}
+        {%- elif fact.kind == 'expr' %}<span class="expr">{{ fact.text }}</span>
+        {%- elif fact.kind == 'pairs' %}<ul class="kv">{% for key, value in fact.pairs %}<li><span class="k">{{ key }}:</span> {{ value }}</li>{% endfor %}</ul>
+        {%- else %}{{ fact.text }}{% endif -%}
+      </dd>
+    </div>
+    {% endfor %}
+  </dl>
+</div>
+{% endfor %}
+{% endcall %}

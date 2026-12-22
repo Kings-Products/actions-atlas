@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "Generates a static reference documentation site from a GitHub Actions repository."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "Guilherme Reis"}]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -23,7 +23,11 @@ dependencies = [
     "Jinja2>=3.1",
 ]
 
+[project.optional-dependencies]
+docs = ["zensical==0.1.7"]
+
 [project.urls]
+Documentation = "https://kings-products.github.io/actions-atlas/"
 Repository = "https://github.com/Kings-Products/actions-atlas"
 
 [project.scripts]
@@ -46,4 +50,11 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF", "D"]
+
+[tool.ruff.lint.per-file-ignores]
+# Fixture YAML is written inline, one line per YAML line; tests are described by their names.
+"tests/*" = ["E501", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

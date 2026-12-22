@@ -1,7 +1,8 @@
 name: pr
 
-# One graph per PR: Verify (title, actionlint, zizmor) -> Tests -> Result. `Result` is the one check
-# to require. The title-recheck workflow re-runs `Verify` by its job and step names, so keep them.
+# One graph per PR: Verify (title, actionlint, zizmor) -> Tests and Docs -> Result; Workflow flow runs beside it.
+# `Result` is the one check to require. The title-recheck workflow re-runs `Verify` by its job and step
+# names, so keep them.
 # Nothing starts on a draft: marking the PR ready for review starts the run, and so does doing it again.
 
 on:
@@ -50,6 +51,15 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/zizmor@v2
         with:
           min-severity: low
+          # Only the repository's own workflows: the test fixtures are sample actions, some unsafe on purpose.
+          path: .github
+
+      - name: Published action audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/zizmor@v2
+        with:
+          min-severity: low
+          path: actions/flow-comment
 
   tests:
     name: Tests
@@ -65,9 +75,42 @@ jobs:
       runner: unittest
       build-check: true
 
+  # The pages are in the wiki; the build also checks them against the code.
+  docs:
+    name: Docs
+    needs: verify
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
+    with:
+      install: "-e '.[docs]'"
+      command: python -m docs
+      site-dir: build/docs-site
+      # The wiki branch pr-<number> when the pull request has one.
+      wiki: true
+
+  # Not in the needs of Result: a drawing that fails must not hold a merge.
+  flow:
+    name: Workflow flow
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Comment the changed workflows
+        uses: ./actions/flow-comment
+
   result:
     name: Result
-    needs: [verify, tests]
+    needs: [verify, tests, docs]
     # always(): a failed or skipped job upstream must still produce this check, and it must be red.
     if: ${{ always() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest

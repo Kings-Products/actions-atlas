@@ -1,0 +1,79 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/runner.html" import runner %}
+
+{% macro marks(card) %}
+{% for mark in card.marks %}
+<span class="mk{{ ' axes' if mark.axes else '' }}"{% if mark.title %} title="{{ mark.title }}"{% endif %}>{{ mark.text }}</span>
+{% endfor %}
+{% endmacro %}
+
+{% macro flow_item(item) %}
+<li>
+  <span class="who">{{ item.who }}{% if item.possible %} <span class="mk possible">possible</span>{% endif %}</span>
+  {% for part in item.parts %}
+  {{ icon(part.icon) }}<span{% if part.mono %} class="mono"{% endif %}>{{ part.text }}</span>
+  {% endfor %}
+  {% if item.via %}
+  <span class="via">via {{ item.via }}</span>
+  {% endif %}
+  {% if item.condition %}
+  <span class="via">if: {{ item.condition }}</span>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% macro flow(card) %}
+{% if card.flow %}
+<div class="jobc-flow">
+  {% if card.flow.receives %}
+  <div class="flow"><span class="flow-h">receives</span><ul>{% for item in card.flow.receives %}{{ flow_item(item) }}{% endfor %}</ul></div>
+  {% endif %}
+  {% if card.flow.passes_on %}
+  <div class="flow"><span class="flow-h">passes on</span><ul>{% for item in card.flow.passes_on %}{{ flow_item(item) }}{% endfor %}</ul></div>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro job_card(card) %}
+{% set drawn = card.drawn_needs|join(' ') %}
+{% set passes = card.indirect_needs|join(' ') %}
+{% set head %}<span class="jobc-name">{{ card.id }}</span>{% if card.runner %}<span class="jobc-run">{{ runner(card.runner) }}</span>{% endif %}{% endset %}
+{# A job that calls a reusable workflow links to it instead of listing steps. #}
+{% if card.is_call %}
+<article class="jobc jobc-call os-{{ card.os_class }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}" data-passes="{{ passes }}">
+  {% set tag = 'a' if card.calls else 'div' %}
+  <{{ tag }} class="jobc-head"{% if card.calls %} href="{{ card.calls.href }}" aria-label="Job {{ card.id }}: opens the {{ card.runner.noun }} {{ card.calls.text }}"{% endif %}>
+    {{ head }}
+    {% if card.marks %}<span class="jobc-meta">{{ marks(card) }}</span>{% endif %}
+  </{{ tag }}>
+  {% if card.needs %}<p class="jobc-needs">needs: {{ card.needs_text }}</p>{% endif %}
+  {{ flow(card) }}
+</article>
+{% else %}
+<article class="jobc os-{{ card.os_class }}{{ ' is-open' if card.open else '' }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}" data-passes="{{ passes }}">
+  <button type="button" class="jobc-head" aria-expanded="{{ 'true' if card.open else 'false' }}" aria-controls="{{ card.steps_id }}">
+    {{ head }}
+    <span class="jobc-meta">{{ marks(card) }}<span class="jobc-count">{{ icon('chevron') }}{{ card.step_count }}</span></span>
+  </button>
+  {% if card.needs %}<p class="jobc-needs">needs: {{ card.needs_text }}</p>{% endif %}
+  {{ flow(card) }}
+  <ol class="jsteps" id="{{ card.steps_id }}" aria-label="Steps of {{ card.id }}"{% if not card.open %} hidden{% endif %}>
+    {% for step in card.steps %}
+    <li class="js">
+      <span class="ix">{{ step.index }}</span>
+      <span class="lbl">
+        {% if step.href %}<a class="sl" href="{{ step.href }}">{{ step.label }}</a>{% else %}<span class="sl">{{ step.label }}</span>{% endif %}
+        {% if step.sub %}<span class="sub">{{ step.sub }}</span>{% endif %}
+        {% if step.kind %}<span class="kind">{{ step.kind }}</span>{% endif %}
+      </span>
+      {% if step.condition %}
+      <button type="button" class="mk js-if" title="if: {{ step.condition }}" aria-label="Condition of step {{ step.index }}" aria-expanded="false" aria-controls="{{ step.condition_id }}">if</button>
+      <span class="js-expr" id="{{ step.condition_id }}" hidden>if: {{ step.condition }}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</article>
+{% endif %}
+{% endmacro %}

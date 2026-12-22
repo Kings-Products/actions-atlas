@@ -1,0 +1,37 @@
+/* Accent and surfaces follow the tokens of the generated sites (src/actions_atlas/static/site.css). */
+[data-md-color-scheme="default"] {
+  color-scheme: light;
+  --md-primary-fg-color: #0a6c76;
+  --md-accent-fg-color: #075760;
+  --md-accent-fg-color--transparent: #e3f1f2;
+  --md-typeset-a-color: #0a6c76;
+}
+
+[data-md-color-scheme="slate"] {
+  color-scheme: dark;
+  --md-primary-fg-color: #4fc1cb;
+  --md-accent-fg-color: #7ad3da;
+  --md-accent-fg-color--transparent: #0f2e31;
+  --md-typeset-a-color: #4fc1cb;
+  --md-default-bg-color: #0e1012;
+}
+
+:root {
+  --md-text-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-code-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+/* The header icon picks its colours from the colour scheme of the element that shows it. */
+.md-logo img {
+  color-scheme: inherit;
+}
+
+.md-typeset img.atlas-logo {
+  display: block;
+  width: min(100%, 380px);
+  height: auto;
+}
+
+.md-typeset h1:has(.atlas-logo) .headerlink {
+  display: none;
+}

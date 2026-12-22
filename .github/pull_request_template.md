@@ -1,21 +1,21 @@
 ## Infos
 
-<!-- Apague esta seção quando não houver card. -->
+<!-- Delete this section when there is no issue. -->
 
-| Tipo | Link |
+| Type | Link |
 |---|---|
-| Card | [KTK-xx](<link do card no Notion>) |
+| Issue | Fixes #<number> |
 
 ## Overview
 
-<!-- O que muda e por quê, em 1–3 frases. -->
+<!-- What changes and why, in 1 to 3 sentences. -->
 
-## Ajustes feitos
+## Changes
 
 -
 
-<!-- Opcional — apague se não usar:
-## Como testar
+<!-- Optional, delete when unused:
+## How to test
 
-## Notas para o review
+## Notes for the review
 -->

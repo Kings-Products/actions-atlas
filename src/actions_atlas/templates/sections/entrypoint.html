@@ -1,0 +1,13 @@
+{% from "partials/section.html" import section_frame %}
+{% from "partials/params.html" import head %}
+{% call section_frame(section) %}
+<div class="ptable">
+  {{ head(false, 'Value') }}
+  {% for name, value in section.body.rows %}
+  <div class="prow">
+    <div class="pname"><span class="mono">{{ name }}</span></div>
+    <span class="pval"><code>{{ value }}</code></span>
+  </div>
+  {% endfor %}
+</div>
+{% endcall %}

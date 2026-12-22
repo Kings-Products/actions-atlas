@@ -1,5 +1,7 @@
+"""Runs the command line with `python -m actions_atlas`."""
+
 import sys
 
-from actions_atlas.cli import main
+from .cli import main
 
 sys.exit(main())

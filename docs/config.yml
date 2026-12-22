@@ -1,0 +1,55 @@
+# Theme of the documentation site. `python -m docs` adds `docs_dir`, `site_dir` and `nav`.
+site_name: Actions Atlas
+site_description: Reference documentation generated from a GitHub Actions repository.
+site_url: https://kings-products.github.io/actions-atlas/
+repo_url: https://github.com/Kings-Products/actions-atlas
+repo_name: Kings-Products/actions-atlas
+
+theme:
+  language: en
+  font: false
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/sun
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/moon
+        name: Switch to light mode
+
+extra_css:
+  - assets/docs.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
