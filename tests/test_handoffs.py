@@ -879,7 +879,8 @@ class NameThroughOutputTests(RepoCase):
         handoffs = self.meta_flow(self.NAME, "dist", "dist")
 
         self.assertEqual(
-            [edge.files for edge in handoffs.edges if edge.producer == "build"], [(self.NAME,)]
+            [(e.files, e.uncertain) for e in handoffs.edges if e.producer == "build"],
+            [((self.NAME,), False)],
         )
 
     def test_an_output_that_is_a_called_workflow_output_is_an_uncertain_match_and_an_uncertain_exit(
@@ -992,6 +993,23 @@ class MatchRuleTests(RepoCase):
 
         self.assertEqual(self.edges(handoffs), [(("p-" + self.X,), False)])
 
+    def test_the_same_matrix_expression_over_values_that_share_nothing_matches_nothing(self):
+        handoffs = self.two_jobs(
+            "p-" + self.X,
+            DOWNLOAD.format(name="p-" + self.X),
+            matrix(name="[a]"),
+            matrix(name="[c]"),
+        )
+
+        self.assertEqual(handoffs.edges, [])
+
+    def test_an_empty_exclude_entry_removes_nothing(self):
+        handoffs = self.two_jobs(
+            self.X, DOWNLOAD.format(name="a"), matrix(name="[a]", exclude="[{}]")
+        )
+
+        self.assertEqual(self.edges(handoffs), [((self.X,), False)])
+
     def test_a_download_named_by_a_matrix_takes_the_literal_upload_its_values_name(self):
         handoffs = self.two_jobs("a", DOWNLOAD.format(name=self.X), "", matrix(name="[a, b]"))
 
@@ -1035,12 +1053,16 @@ class MatchRuleTests(RepoCase):
         text = "on: push\nenv:\n  X: v\njobs:\n" + "{build}{deploy}"
         up = UPLOAD.format(name="${{ env.X }}")
         down = DOWNLOAD.format(name="${{ env.X }}")
-        for build_head, certain in (("", True), ("    env:\n      x: w\n", False)):
-            with self.subTest(build_head):
+        for build_head, deploy_head, certain in (
+            ("", "", True),
+            ("    env:\n      x: w\n", "", False),
+            ("", "    env:\n      X: w\n", False),
+        ):
+            with self.subTest((build_head, deploy_head)):
                 w = self.workflow(
                     text.format(
                         build=job("build", up, head=build_head),
-                        deploy=job("deploy", down, head="    needs: build\n"),
+                        deploy=job("deploy", down, head="    needs: build\n" + deploy_head),
                     )
                 )
 
@@ -1058,7 +1080,7 @@ class MatchRuleTests(RepoCase):
                 self.assertEqual((self.edges(handoffs), handoffs.exits), ([((upload,), False)], []))
 
     def test_a_glob_that_only_some_values_satisfy_is_a_guess(self):
-        for pattern in ("digests-a*", "digests-?", "digests-??*", "*-x"):
+        for pattern in ("digests-a*", "digests-?", "digests-??*", "*-x", "digests-"):
             with self.subTest(pattern):
                 handoffs = self.two_jobs("digests-${{ env.X }}", download(pattern=f"'{pattern}'"))
 
@@ -1114,16 +1136,35 @@ class MatchRuleTests(RepoCase):
         self.assertEqual(self.edges(handoffs), [((name,), True)])
 
     def test_a_matrix_of_exactly_the_limit_is_expanded_and_one_more_is_not(self):
-        for count, expanded in ((8, True), (9, False)):
-            with self.subTest(count):
-                values = f"[{', '.join(str(n) for n in range(count))}]"
+        for first, second, expanded in ((8, 8, True), (2, 32, True), (13, 5, False)):
+            with self.subTest((first, second)):
                 name = "${{ matrix.a }}-${{ matrix.b }}"
 
                 handoffs = self.two_jobs(
-                    name, DOWNLOAD.format(name="1-1"), matrix(a=values, b=values)
+                    name,
+                    DOWNLOAD.format(name="1-1"),
+                    matrix(
+                        a=f"[{', '.join(map(str, range(first)))}]",
+                        b=f"[{', '.join(map(str, range(second)))}]",
+                    ),
                 )
 
                 self.assertEqual(self.edges(handoffs), [((name,), not expanded)])
+
+    def test_numbers_booleans_and_null_are_literal_matrix_values(self):
+        head = matrix(name="[1, true, 2.5, null]")
+        for download_name, found in (("1", True), ("true", True), ("2.5", True), ("x", False)):
+            with self.subTest(download_name):
+                handoffs = self.two_jobs(self.X, DOWNLOAD.format(name=f"'{download_name}'"), head)
+
+                self.assertEqual(self.edges(handoffs), [((self.X,), False)] if found else [])
+
+    def test_a_string_inside_an_expression_does_not_name_a_context(self):
+        expression = "${{ format('runner.os-{0}', github.sha) }}"
+
+        handoffs = self.two_jobs(expression, DOWNLOAD.format(name=expression))
+
+        self.assertEqual(self.edges(handoffs), [((expression,), False)])
 
     def test_an_upload_renamed_by_a_called_workflow_meets_the_download_that_spells_it(self):
         model = self.read(

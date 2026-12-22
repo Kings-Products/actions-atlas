@@ -21,8 +21,8 @@ a value only known when the workflow runs.
    matches nothing else.
 7. An output of the uploading job that could not be followed may be any upload of that job:
    UNCERTAIN.
-8. Last resort: a download with a plain name or pattern that no upload it can follow matches takes
-   the uploads named only by an expression: UNCERTAIN.
+8. Last resort: a download with a plain name that no upload it can follow matches takes the
+   uploads named only by an expression: UNCERTAIN.
 """
 
 import fnmatch
@@ -48,7 +48,6 @@ PROPERTY = r"(?:\.([\w-]+)|\[\s*['\"]([\w-]+)['\"]\s*\])"
 NEEDS_OUTPUT = re.compile(rf"\$\{{\{{\s*needs{PROPERTY}\.outputs{PROPERTY}\s*\}}\}}", re.I)
 _MATRIX = re.compile(rf"\$\{{\{{\s*matrix{PROPERTY}\s*\}}\}}", re.I)
 _MAX_MATRIX_NAMES = 64
-_MATRIX_RESERVED = ("include", "exclude")
 _EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 _STRING = re.compile(r"'[^']*'")
 _REFERENCE = re.compile(r"(?<![\w.-])([a-z]+)\.([\w-]+)")
@@ -178,7 +177,7 @@ class Scan:
         """
         for found, kept in ((exits, self.exits), (entries, self.entries)):
             for row in found:
-                name = rename(row.name) if row.kind == HandoffKind.RUN_ARTIFACT else row.name
+                name = rename(row.name)
                 cleared = row.uncertain and name != row.name and not has_expression(name)
                 moved = replace(
                     row, job=self.job, name=name, uncertain=row.uncertain and not cleared
@@ -316,8 +315,8 @@ class Flow:
 
     def _last_resort(self, download: Download, producer: str, consumer: str, name: str) -> Match:
         """Rule 8: a plain-named download meets an upload that is only expressions."""
-        wanted = download.name if download.name is not None else download.pattern
-        if download.outputs is not None or wanted is None or has_expression(wanted):
+        wanted = download.name
+        if wanted is None or has_expression(wanted):
             return Match.NONE
         opaque = any(only_expressions(text) for text in self._expand(producer, name))
         return Match.UNCERTAIN if opaque else Match.NONE
@@ -334,15 +333,20 @@ class Flow:
         if download.name is None:
             return max(_pattern_match(text, download.pattern or "") for text in ups)
         wanted = through_output(self._workflow, download.name)
+        downs = self._expand(consumer, wanted)
+        pairs = [(up, down) for up in ups for down in downs]
+        if (name, download.name) != (upload, wanted):
+            pairs.append((name, download.name))
         best = Match.NONE
-        for left, right in ((name, download.name), (upload, wanted)):
-            if has_expression(left) and same_expressions(left, right):
-                traced = left is upload and self._is_output_of(download.name, producer)
+        for up, down in pairs:
+            if has_expression(up) and same_expressions(up, down):
+                followed = (up, down) == (upload, wanted) and self._is_output_of(
+                    download.name, producer
+                )
                 best = max(
                     best,
-                    Match.CERTAIN if traced else self._same_expression(left, producer, consumer),
+                    Match.CERTAIN if followed else self._same_expression(up, producer, consumer),
                 )
-        downs = self._expand(consumer, wanted)
         best = max(best, _name_match(ups, downs))
         if best is Match.NONE and self._is_unfollowed(download.name, wanted, producer):
             return Match.UNCERTAIN
@@ -438,10 +442,8 @@ def _pattern_match(upload: str, pattern: str) -> Match:
     """Rules 5 and 6 for a glob: CERTAIN when it holds whatever each expression stands for."""
     if not pattern_matches(upload, pattern):
         return Match.NONE
-    if has_expression(pattern):
-        return Match.UNCERTAIN
     covered = all(
-        fnmatch.fnmatchcase(_EXPRESSION.sub(fill, upload), pattern) for fill in ("", "\0", "\0\0")
+        fnmatch.fnmatchcase(_EXPRESSION.sub(fill, upload), pattern) for fill in ("", "\0")
     )
     return Match.CERTAIN if covered else Match.UNCERTAIN
 
@@ -469,7 +471,7 @@ def _matrix_values(job: YamlMapping) -> _Matrix:
         return found
     include = matrix.get("include")
     unknown_include = include is not None and not isinstance(include, list)
-    rows = [{key: item} for key, item in matrix.items() if str(key).lower() not in _MATRIX_RESERVED]
+    rows = [{key: item} for key, item in matrix.items()]
     rows += [row for row in include if isinstance(row, dict)] if isinstance(include, list) else []
     for row in rows:
         for key, item in row.items():
@@ -504,13 +506,8 @@ def _is_literal(value: Any) -> bool:
 
 
 def _is_excluded(chosen: Mapping[str, str], entry: Mapping[str, str]) -> bool:
-    """Tell whether an `exclude` entry rules out a combination, judging only the keys it shares."""
-    shared = entry.keys() & chosen.keys()
-    return (
-        bool(shared)
-        and entry.keys() <= chosen.keys()
-        and all(entry[k] == chosen[k] for k in shared)
-    )
+    """Tell whether an `exclude` entry rules out a combination: all its keys are in it and equal."""
+    return bool(entry) and entry.items() <= chosen.items()
 
 
 def _fill_matrix(name: str, row: Mapping[str, str]) -> str:

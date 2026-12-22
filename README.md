@@ -142,8 +142,8 @@ Notes:
      `digests-${{ x }}` for certain). A name that is only expressions matches nothing else.
   7. A download named by an output of the uploading job that cannot be read (the job calls a
      workflow, or sets the output from a local action) takes that job's uploads, `uncertain`.
-  8. Last resort: a download with a plain name or pattern that matches no upload it can follow takes
-     the uploads named only by an expression, `uncertain`.
+  8. Last resort: a download with a plain name that matches no upload it can follow takes the
+     uploads named only by an expression, `uncertain`.
   Rare patterns are left as a guess instead of being traced further.
 - `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only by rules 4 (not
   shared), 6, 7 or 8, on a `run-artifact` exit whose name holds an expression or that such a match takes

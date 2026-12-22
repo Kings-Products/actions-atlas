@@ -124,6 +124,11 @@ class Yaml12Tests(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ParseError):
                 load_yaml(text)
 
+    def test_many_collections_side_by_side_are_not_deep(self):
+        text = "[" + ", ".join("[]" for _ in range(MAX_DEPTH * 3)) + "]"
+
+        self.assertEqual(len(load_yaml(text)), MAX_DEPTH * 3)
+
     def test_the_depth_limit_is_inclusive(self):
         self.assertEqual(
             load_yaml("[" * MAX_DEPTH + "]" * MAX_DEPTH), eval("[" * MAX_DEPTH + "]" * MAX_DEPTH)
