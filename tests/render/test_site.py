@@ -6,7 +6,14 @@ from pathlib import Path
 
 from actions_atlas import read_repository
 from actions_atlas.render import build_site
-from render.support import FULL_FILES, SiteCase, broken_links, iter_html, read_page
+from render.support import (
+    FULL_FILES,
+    SiteCase,
+    broken_links,
+    html_problems,
+    iter_html,
+    read_page,
+)
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "full"
 HOSTILE = '<script>alert("x")</script> & \'quotes\' "double"'
@@ -197,6 +204,68 @@ class EscapingTests(SiteCase):
         rows = read_page(site, "index.html").find("a", cls="cat-row")
 
         self.assertEqual(len(rows), 3)
+
+
+class UrlTests(SiteCase):
+    def hostile_urls(self) -> Path:
+        return self.build(
+            {
+                "actions/javascript:alert(1)/action.yml": (
+                    "name: a\nruns: {using: composite, steps: [{uses: 'javascript:alert(1)'},"
+                    " {uses: 'data:text/html,x'}, {uses: ' javascript:a/b'}]}\n"
+                ),
+                ".github/workflows/javascript:x.yml": (
+                    "name: w\non: push\njobs:\n  j: {uses: 'javascript:alert(1)'}\n"
+                ),
+                "action.yml": "name: r\nruns: {using: composite, steps: []}\n",
+            }
+        )
+
+    def test_a_link_from_repository_text_is_never_a_script_url(self):
+        site = self.hostile_urls()
+
+        for path in iter_html(site):
+            for href in read_page(site, str(path.relative_to(site))).hrefs():
+                self.assertNotRegex(href.strip().lower(), r"^(javascript|data|vbscript):", href)
+
+    def test_a_link_is_relative_an_anchor_or_a_github_url(self):
+        site = self.hostile_urls()
+
+        for path in iter_html(site):
+            for href in read_page(site, str(path.relative_to(site))).hrefs():
+                relative = not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", href)
+                self.assertTrue(relative or href.startswith("https://github.com/"), href)
+
+    def test_a_page_named_like_a_scheme_is_reached_through_an_encoded_link(self):
+        site = self.hostile_urls()
+
+        hrefs = read_page(site, "index.html").hrefs()
+
+        self.assertIn("workflows/javascript%3Ax.html", hrefs)
+        self.assertEqual(broken_links(site), [])
+
+
+class MarkupTests(SiteCase):
+    def test_every_page_of_the_sample_repository_is_well_formed(self):
+        site = self.build(FULL_FILES)
+
+        for path in iter_html(site):
+            self.assertEqual(html_problems(path.read_text(encoding="utf-8")), [], path.name)
+
+    def test_every_page_of_the_fixture_repository_is_well_formed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_site(read_repository(FIXTURE, "fixture/repo"), Path(tmp))
+
+            for path in iter_html(Path(tmp)):
+                self.assertEqual(html_problems(path.read_text(encoding="utf-8")), [], path.name)
+
+    def test_pages_with_hostile_text_stay_well_formed_in_every_mode(self):
+        site = EscapingTests.hostile_site(self)
+        embedded = self.build_model(self.read(FULL_FILES, repository="acme/tools"), embed=True)
+
+        for folder in (site, embedded):
+            for path in iter_html(folder):
+                self.assertEqual(html_problems(path.read_text(encoding="utf-8")), [], path.name)
 
 
 class TemplateLeftoverTests(SiteCase):

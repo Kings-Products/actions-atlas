@@ -95,6 +95,69 @@ class Page(HTMLParser):
         return " ".join(" ".join(self.visible_text).split())
 
 
+_HTML_VOID = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+}  # fmt: skip
+_ID_REFERENCES = ("aria-controls", "aria-labelledby", "aria-describedby", "for")
+
+
+class _Structure(HTMLParser):
+    """Collects what a validator would flag: tags left open, badly nested, duplicate ids."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.problems: list[str] = []
+        self._open: list[str] = []
+        self._ids: set[str] = set()
+        self._references: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._record(attrs)
+        if tag not in _HTML_VOID:
+            self._open.append(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._record(attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in self._open:
+            self.problems.append(f"</{tag}> closes nothing")
+            return
+        while (open_tag := self._open.pop()) != tag:
+            self.problems.append(f"<{open_tag}> is not closed before </{tag}>")
+
+    def _record(self, attrs: list[tuple[str, str | None]]) -> None:
+        names = [name for name, _ in attrs]
+        for name in {n for n in names if names.count(n) > 1}:
+            self.problems.append(f"attribute {name} given twice")
+        for name, value in attrs:
+            if name == "id" and value is not None:
+                if value in self._ids:
+                    self.problems.append(f"duplicate id {value!r}")
+                self._ids.add(value)
+            elif name in _ID_REFERENCES and value:
+                self._references.extend(value.split())
+
+    def finish(self) -> list[str]:
+        self.close()
+        self.problems += [f"<{tag}> is never closed" for tag in self._open]
+        self.problems += [
+            f"reference to missing id {ref!r}" for ref in self._references if ref not in self._ids
+        ]
+        return self.problems
+
+
+def html_problems(text: str) -> list[str]:
+    """Structural problems of an HTML document: unclosed or badly nested tags, id mistakes.
+
+    Returns:
+        One line per problem; empty when the document is well formed.
+    """
+    parser = _Structure()
+    parser.feed(text)
+    return parser.finish()
+
+
 def read_page(site: Path, path: str) -> Page:
     """Parse one page of a built site."""
     return Page((site / path).read_text(encoding="utf-8"))

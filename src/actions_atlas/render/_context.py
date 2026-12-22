@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+from urllib.parse import quote
 
 from .._references import Resolver
 from ..model import Model
@@ -97,7 +98,7 @@ class SiteContext:
         """Link to a file on GitHub, or None when the repository is unknown."""
         if not self.model.repository:
             return None
-        return f"https://github.com/{self.model.repository}/blob/{self.ref}/{source}"
+        return f"https://github.com/{self.model.repository}/blob/{quote(self.ref)}/{quote(source)}"
 
     def action_reference(self, key: str) -> str:
         """The `uses:` value that calls an action."""
