@@ -124,10 +124,9 @@ checks that need the wiki run in the build, not in the unit tests, which stay of
 - Everything committed is in English.
 - Workflow YAML never holds inline script logic: it only calls reusable workflows and actions. A step
   that needs multi-line shell is a stop-and-ask, not a `run:` block.
-- One workflow per PR (`pr.yml`: Verify, Tests, Result). Automatic runs only on ready (non-draft) PRs.
+- One workflow per PR (`pr.yml`: Verify, Tests, Docs, Workflow flow, Result). Automatic runs only on ready (non-draft) PRs.
   `title-recheck.yml` depends on the job name `Verify` and the step name `PR title`.
-- CI runs on PRs to `main` and `epic/**`; the engine work goes through `epic/engine`, merged to `main`
-  at the end.
+- CI runs on PRs to `main` and `epic/**`: work that takes several PRs goes through an epic branch.
 - The version comes from git tags (hatch-vcs); never write it in a file.
 - The release type is the PR title prefix: `[MAJOR]`, `[MINOR]`, `[PATCH]` or `[NONE]`. The project stays
   on 0.x until the owner decides on 1.0.0: never open a `[MAJOR]` PR without being asked.
