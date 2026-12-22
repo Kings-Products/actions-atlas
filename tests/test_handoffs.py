@@ -1151,6 +1151,23 @@ class MatchRuleTests(RepoCase):
 
                 self.assertEqual(self.edges(handoffs), [((name,), not expanded)])
 
+    def test_the_same_expression_over_too_many_values_to_expand_is_certain_only_for_equal_values(
+        self,
+    ):
+        name = "${{ matrix.a }}-${{ matrix.b }}"
+        values = f"[{', '.join(map(str, range(10)))}]"
+        other = f"[{', '.join(map(str, range(1, 11)))}]"
+        for second, certain in ((values, True), (other, False)):
+            with self.subTest(second):
+                handoffs = self.two_jobs(
+                    name,
+                    DOWNLOAD.format(name=name),
+                    matrix(a=values, b=values),
+                    matrix(a=values, b=second),
+                )
+
+                self.assertEqual(self.edges(handoffs), [((name,), not certain)])
+
     def test_numbers_booleans_and_null_are_literal_matrix_values(self):
         head = matrix(name="[1, true, 2.5, null]")
         for download_name, found in (("1", True), ("true", True), ("2.5", True), ("x", False)):

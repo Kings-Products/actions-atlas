@@ -340,9 +340,7 @@ class Flow:
         best = Match.NONE
         for up, down in pairs:
             if has_expression(up) and same_expressions(up, down):
-                followed = (up, down) == (upload, wanted) and self._is_output_of(
-                    download.name, producer
-                )
+                followed = self._is_output_of(download.name, producer)
                 best = max(
                     best,
                     Match.CERTAIN if followed else self._same_expression(up, producer, consumer),
