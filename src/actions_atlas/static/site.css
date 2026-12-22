@@ -176,7 +176,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .meta { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s5) 0 0; }
 .meta > div { display: grid; gap: 2px; }
 .meta dt { font: var(--fs-caption)/var(--lh-caption) var(--font-ui); color: var(--text-3); }
-.meta dd { margin: 0; font: var(--fs-small)/var(--lh-small) var(--font-mono); color: var(--text); white-space: nowrap; }
+.meta dd { margin: 0; font: var(--fs-small)/var(--lh-small) var(--font-mono); color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .meta a { display: inline-flex; align-items: center; gap: var(--s1); text-decoration: none; }
 .meta a:hover { text-decoration: underline; }
 .meta .icon { --icon-size: 14px; }
@@ -297,7 +297,8 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .cat-name .pre { color: var(--text-3); font-weight: 500; }
 .cat-row.is-dep .cat-name { text-decoration: line-through; text-decoration-color: var(--text-3); }
 .cat-desc { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cat-marks { display: flex; gap: 6px; justify-content: flex-end; }
+.cat-marks { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.cat-marks .tag, .pline .tag { height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
 .empty { padding: var(--s7) 0; display: grid; gap: var(--s2); justify-items: start; max-width: 560px; }
 .empty h2 { margin: 0; font: 600 var(--fs-abstract)/var(--lh-abstract) var(--font-ui); }
 .empty p { margin: 0; color: var(--text-2); }
@@ -453,8 +454,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
   .search-box .kbd { display: none; }
   .cat-row { grid-template-columns: minmax(0, 1fr); gap: var(--s1); padding: var(--s3) var(--s2); }
   .cat-desc { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .cat-marks { justify-content: flex-start; flex-wrap: wrap; }
-  .cat-marks .tag, .pline .tag { height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+  .cat-marks { justify-content: flex-start; }
   .code pre { white-space: pre; overflow-wrap: normal; }
   .code-head { flex-wrap: wrap; gap: var(--s2); }
   .ptable-head { display: none; }
@@ -471,7 +471,6 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
   .reflist li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .reflist a { display: inline-flex; min-height: 44px; align-items: center; }
   .meta { gap: var(--s3) var(--s5); }
-  .meta dd { white-space: normal; overflow-wrap: anywhere; }
   .jd-meta { grid-template-columns: minmax(0, 1fr); }
   .graph-figure { padding: 0; border: 0; background: none; overflow: visible; }
   .graph-figure.can-right::after, .graph-figure.can-left::before { display: none; }

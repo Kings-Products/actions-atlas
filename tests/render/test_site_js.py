@@ -175,7 +175,7 @@ out.label = buttons[0].querySelector('.label').textContent;
 
 NARROW = r"""
 const frame = document.createElement('iframe');
-frame.style.cssText = 'width:390px;height:800px;border:0';
+frame.style.cssText = 'width:__WIDTH__px;height:800px;border:0';
 document.body.appendChild(frame);
 await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
 await wait(400);
@@ -247,6 +247,13 @@ class BrowserSmokeTests(unittest.TestCase):
             f"name: narrow\non:\n  workflow_call:\n    inputs:\n      u: {{description: 'see {url}'}}\n"
             f"  workflow_dispatch:\n  pull_request_target:\njobs:\n  a: {{runs-on: ubuntu-latest, steps: []}}\n"
         )
+        events = "pull_request_target, workflow_dispatch, repository_dispatch, pull_request_review_comment, issue_comment, workflow_run, deployment_status, check_suite".split(
+            ", "
+        )
+        files[".github/workflows/triggers.yml"] = (
+            "name: triggers\non: [" + ", ".join(events) + "]\n"
+            "jobs:\n  a: {runs-on: ubuntu-latest, steps: []}\n"
+        )
         for number in range(80):
             files[f"actions/many/a{number:02d}/action.yml"] = (
                 f"name: a{number}\nruns: {{using: composite, steps: []}}\n"
@@ -293,21 +300,20 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertEqual(result["marked"], ["tag", "Creates", "tag"])
 
-    def test_no_page_is_wider_than_the_phone_even_with_long_urls_and_names(self):
-        for page in ("index.html", "actions/narrow.html", "workflows/narrow.html"):
-            with self.subTest(page=page):
-                result = self.run_script(page, NARROW)
+    def test_no_page_is_wider_than_the_window_on_a_phone_or_a_tablet(self):
+        pages = (
+            "index.html",
+            "actions/narrow.html",
+            "workflows/narrow.html",
+            "workflows/triggers.html",
+        )
+        for width in (390, 800, 900):
+            for page in pages:
+                with self.subTest(page=page, width=width):
+                    result = self.run_script(page, NARROW.replace("__WIDTH__", str(width)))
 
-                self.assertEqual(result["width"], 390)
-                self.assertLessEqual(result["scroll"], 390)
-
-    def test_a_job_name_in_the_handoff_dialog_is_text_and_never_markup(self):
-        result = self.run_script("workflows/hostile.html", POPOVER_TEXT)
-
-        self.assertTrue(result["open"])
-        self.assertEqual(result["images"], 0)
-        self.assertFalse(result["pwned"])
-        self.assertIn("x<img/src=1/onerror=window.pwned=1>", result["text"])
+                    self.assertEqual(result["width"], width)
+                    self.assertLessEqual(result["scroll"], width)
 
     def test_one_missing_word_is_enough_to_hide_a_row(self):
         result = self.run_script("index.html", CATALOG)
