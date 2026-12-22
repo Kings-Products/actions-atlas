@@ -57,6 +57,26 @@ inline `style=` except computed custom properties, and no inline script beyond t
 Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
 Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.
 
+## Documentation
+
+| Path | Holds |
+|---|---|
+| GitHub wiki | The pages of the documentation site, the one home of user documentation; `_Sidebar.md` picks, orders and names them |
+| `docs/` | No pages: the program that builds the site (`python -m docs`), its Zensical settings (`config.yml`), `assets/` and `logo.svg`, also the README logo |
+| `README.md` | Short entry point that links to the site |
+| `CONTRIBUTING.md` | Setup, tests, docs build and publishing, pull requests and releases, for contributors |
+
+| Module of `docs/` | Role |
+|---|---|
+| `__main__.py` | Gets the wiki (`DOCS_WIKI` or a clone), writes `build/pages` and `build/mkdocs.yml`, runs Zensical |
+| `wiki.py` | The sidebar and the conversion of wiki links |
+| `checks.py` | Built pages, anchors, links of the README to the site, CLI options and `flow-comment` inputs against the code |
+
+A change of behaviour updates its page in the wiki branch `pr-<number>` of the same PR. The artifact
+matching rules of the `Handoffs` page mirror the docstring of `_flow.py` and are not checked. The
+checks that need the wiki run in the build, not in the unit tests, which stay offline
+(`tests/test_docs*.py`).
+
 ## Code standards
 
 - Docstrings: Google style, English, on every public module, class, function and method (one-line
@@ -96,6 +116,8 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
 - Install: `pip install -e . ruff`
 - Tests (same as CI): `python -m unittest discover -s tests`
 - Lint: `ruff check . && ruff format --check .` (the CI pins the ruff version)
+- Docs: `pip install -e '.[docs]'`, then `DOCS_WIKI=<wiki folder> python -m docs` (output in
+  `build/docs-site`)
 
 ## Rules
 

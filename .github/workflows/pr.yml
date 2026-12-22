@@ -1,6 +1,6 @@
 name: pr
 
-# One graph per PR: Verify (title, actionlint, zizmor) -> Tests -> Result; Workflow flow runs beside it.
+# One graph per PR: Verify (title, actionlint, zizmor) -> Tests and Docs -> Result; Workflow flow runs beside it.
 # `Result` is the one check to require. The title-recheck workflow re-runs `Verify` by its job and step
 # names, so keep them.
 # Nothing starts on a draft: marking the PR ready for review starts the run, and so does doing it again.
@@ -75,6 +75,21 @@ jobs:
       runner: unittest
       build-check: true
 
+  # The pages are in the wiki; the build also checks them against the code.
+  docs:
+    name: Docs
+    needs: verify
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
+    with:
+      install: "-e '.[docs]'"
+      command: python -m docs
+      site-dir: build/docs-site
+      # The wiki branch pr-<number> when the pull request has one.
+      wiki: true
+
   # Not in the needs of Result: a drawing that fails must not hold a merge.
   flow:
     name: Workflow flow
@@ -95,7 +110,7 @@ jobs:
 
   result:
     name: Result
-    needs: [verify, tests]
+    needs: [verify, tests, docs]
     # always(): a failed or skipped job upstream must still produce this check, and it must be red.
     if: ${{ always() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
