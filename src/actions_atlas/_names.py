@@ -21,6 +21,12 @@ NEEDS_OUTPUT = re.compile(rf"\$\{{\{{\s*needs{PROPERTY}\.outputs{PROPERTY}\s*\}}
 MATRIX_REFERENCE = re.compile(rf"\$\{{\{{\s*matrix{PROPERTY}\s*\}}\}}", re.I)
 _ENV_REFERENCE = re.compile(rf"\$\{{\{{\s*env{PROPERTY}\s*\}}\}}", re.I)
 MAX_MATRIX_NAMES = 64
+OPAQUE = "\u2063"
+"""Invisible mark after `${{` on an expression of a called workflow that only it can read."""
+_UNMARKED = re.compile(r"\$\{\{(?!\u2063)(.*?)\}\}", re.DOTALL)
+_OWN_CONTEXT = re.compile(
+    r"(?<![\w.-])(?:matrix|needs|steps|env|strategy|job|runner)\b|github\.(?:job|action)", re.I
+)
 
 
 def property_name(found: re.Match[str], first_group: int) -> str:
@@ -74,6 +80,23 @@ def scope_names(workflow: Workflow, job_id: str, name: str) -> list[str]:
         return env.get(property_name(found, 1), found.group(0))
 
     return [_ENV_REFERENCE.sub(fill, text) for text in names]
+
+
+def make_opaque(name: str) -> str:
+    """Mark the expressions of a called workflow's name that refer to its own jobs and steps.
+
+    Outside that workflow they stand for something no caller can read, so no expansion touches
+    them and they match only as a guess. `inputs`, `vars` and the run's `github` context mean the
+    same on both sides and stay as they are.
+    """
+    return _UNMARKED.sub(
+        lambda found: (
+            f"${{{{{OPAQUE}{found.group(1)}}}}}"
+            if _OWN_CONTEXT.search(found.group(1))
+            else found.group(0)
+        ),
+        name,
+    )
 
 
 def _env_values(workflow: Workflow, job: YamlMapping) -> dict[str, str]:

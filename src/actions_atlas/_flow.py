@@ -15,7 +15,8 @@ a value only known when the workflow runs.
    matrix. A key whose values are not all literal, or too many combinations, is left as written.
    A `pattern` is neither traced nor expanded. A name written in a called workflow is read there,
    with its own matrix and `env`, before the caller sees it; what it leaves unresolved is never
-   read against the caller, so it matches only as UNCERTAIN.
+   read against the caller, so it matches only as UNCERTAIN; the text the caller passes in
+   `with:` is the caller's, and is read there.
 4. The same expression written on both sides is one artifact: CERTAIN when its value is the same
    for the whole run (always so inside one job), UNCERTAIN otherwise (see `_is_shared`). It does
    not cover globs.
@@ -45,6 +46,7 @@ from ._artifact_names import (
 )
 from ._names import (
     NEEDS_OUTPUT,
+    OPAQUE,
     Matrix,
     mapping,
     property_name,
@@ -235,7 +237,6 @@ class Flow:
         self._direct = _direct_needs(workflow)
         self._before = {job_id: _ancestors(self._direct, job_id) for job_id in workflow.jobs}
         self._traced = _traced_outputs(workflow, scans)
-        self._calls = {job_id for job_id, job in workflow.jobs.items() if "uses" in job}
         self._downloads = {job_id: scan.downloads for job_id, scan in scans.items()}
         self._matrices = {job_id: Matrix(job) for job_id, job in workflow.jobs.items()}
         self._matches: dict[tuple[Download, str, str, str], Match] = {}
@@ -359,9 +360,7 @@ class Flow:
         return best
 
     def _side(self, job_id: str, name: str) -> "_Side":
-        """Read a name of a job. What a called workflow wrote was read there, so it stays as is."""
-        if job_id in self._calls:
-            return _Side(job_id, name, name, [name])
+        """Read a name of a job through the outputs and the matrix it names."""
         read = through_output(self._workflow, name)
         return _Side(job_id, name, read, self._expand(job_id, read))
 
@@ -410,14 +409,13 @@ class Flow:
         references = _REFERENCE.findall(text)
         if "[" in text or "hashfiles" in text or len(references) != len(_CONTEXT.findall(text)):
             return False
-        nested = producer in self._calls or consumer in self._calls
+        if OPAQUE in expression:
+            return False
         for context, key in references:
-            if context == "vars" or (context in ("needs", "inputs") and not nested):
+            if context in ("vars", "needs", "inputs"):
                 continue
             if context == "github" and key != "job" and not key.startswith("action"):
                 continue
-            if nested:
-                return False
             if context == "env" and self._is_workflow_env(key, producer, consumer):
                 continue
             if context == "matrix" and self._matrices[producer].shares(

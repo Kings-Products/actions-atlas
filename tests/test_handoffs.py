@@ -2569,6 +2569,80 @@ class PlainNamesBeyondThePairLimitTests(RepoCase):
         self.assertEqual([edge.uncertain for edge in w.handoffs.edges], [False])
 
 
+class CalledWorkflowInputTests(RepoCase):
+    def handoffs(self, **files: str):
+        sources = {f".github/workflows/{name}.yml": text for name, text in files.items()}
+        return self.read(sources).workflows["w"].handoffs
+
+    def edges(self, callee: str, caller: str, down: str, **more: str) -> list[bool]:
+        """Return `uncertain` of each edge that carries a file, the download being `down`."""
+        handoffs = self.handoffs(c=callee, w=caller.replace("{down}", down), **more)
+        return [edge.uncertain for edge in handoffs.edges if edge.files]
+
+    def test_a_callers_matrix_passed_through_with_is_read_against_its_matrix(self):
+        callee = (
+            "on:\n  workflow_call:\n    inputs:\n      n:\n        type: string\n"
+            "jobs:\n  b:\n    runs-on: x\n    steps:\n" + UPLOAD.format(name="${{ inputs.n }}")
+        )
+        caller = (
+            "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+            "    with:\n      n: bin-${{ matrix.os }}\n"
+            "    strategy:\n      matrix:\n        os: [x86, arm]\n"
+            + job("deploy", DOWNLOAD.format(name="{down}"), head="    needs: build\n")
+        )
+
+        self.assertEqual(self.edges(callee, caller, "bin-arm"), [False])
+        self.assertEqual(self.edges(callee, caller, "bin-ppc"), [])
+
+    def test_the_same_key_in_both_matrices_is_read_each_in_its_own_workflow(self):
+        callee = (
+            "on:\n  workflow_call:\n    inputs:\n      n:\n        type: string\n"
+            "jobs:\n  b:\n    runs-on: x\n    strategy:\n      matrix:\n        os: [a, b]\n"
+            "    steps:\n" + UPLOAD.format(name="${{ inputs.n }}-${{ matrix.os }}")
+        )
+        caller = (
+            "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+            "    with:\n      n: ${{ matrix.os }}\n"
+            "    strategy:\n      matrix:\n        os: [x, y]\n"
+            + job("deploy", DOWNLOAD.format(name="{down}"), head="    needs: build\n")
+        )
+
+        self.assertEqual(self.edges(callee, caller, "y-b"), [False])
+        self.assertEqual(self.edges(callee, caller, "a-a"), [])
+
+    def test_a_value_passed_through_two_levels_of_calls_ends_up_in_the_outermost_matrix(self):
+        inner = (
+            "on:\n  workflow_call:\n    inputs:\n      n:\n        type: string\n"
+            "jobs:\n  b:\n    runs-on: x\n    steps:\n" + UPLOAD.format(name="${{ inputs.n }}")
+        )
+        middle = (
+            "on:\n  workflow_call:\n    inputs:\n      m:\n        type: string\n"
+            "jobs:\n  c:\n    uses: ./.github/workflows/c.yml\n    with:\n"
+            "      n: ${{ inputs.m }}-1\n    strategy:\n      matrix:\n        os: [p]\n"
+        )
+        caller = (
+            "on: push\njobs:\n  build:\n    uses: ./.github/workflows/m.yml\n"
+            "    with:\n      m: ${{ matrix.os }}\n"
+            "    strategy:\n      matrix:\n        os: [x]\n"
+            + job("deploy", DOWNLOAD.format(name="{down}"), head="    needs: build\n")
+        )
+
+        self.assertEqual(self.edges(inner, caller, "x-1", m=middle), [False])
+        self.assertEqual(self.edges(inner, caller, "p-1", m=middle), [])
+
+    def test_the_marks_that_keep_a_called_workflows_own_expressions_out_are_not_in_the_output(self):
+        callee = (
+            "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    strategy:\n      matrix:\n"
+            "        os: ${{ fromJson(inputs.l) }}\n    steps:\n"
+            + UPLOAD.format(name="bin-${{ matrix.os }}")
+        )
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n"
+
+        handoffs = self.handoffs(c=callee, w=caller)
+
+        self.assertEqual([row.name for row in handoffs.exits], ["bin-${{ matrix.os }}"])
+
+
 class CalledWorkflowOpaqueTests(RepoCase):
     def handoffs(self, callee: str, caller: str):
         return (

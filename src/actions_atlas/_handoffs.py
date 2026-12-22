@@ -12,13 +12,13 @@ artifacts and is an entry instead.
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
 
 from ._artifact_names import has_expression
 from ._flow import Download, Flow, Scan, Upload
-from ._names import NEEDS_OUTPUT, PROPERTY, property_name, scope_names, to_str
+from ._names import NEEDS_OUTPUT, OPAQUE, PROPERTY, make_opaque, property_name, scope_names, to_str
 from ._references import Reference, Resolver
 from ._rules import Rule
 from .model import (
@@ -126,7 +126,7 @@ class Engine:
         scans = self._scan_workflow(key, None, (Reference(RefKind.WORKFLOW, key),))
         try:
             flow = Flow(self._workflows[key], scans)
-            return Handoffs(edges=flow.edges(), exits=flow.exits(), entries=flow.entries())
+            return _readable(Handoffs(flow.edges(), flow.exits(), flow.entries()))
         except Exception as error:
             raise ScanError(key, error) from error
 
@@ -159,11 +159,20 @@ class Engine:
     ) -> None:
         """Attribute what a called workflow sends and takes to the job that calls it."""
         called = self._workflows[target.key]
-        inputs = input_context(_workflow_inputs(called), job.get("with"), context)
+        given = input_context(_workflow_inputs(called), job.get("with"), context)
+        # The called workflow reads its names with `${{ inputs.x }}` still in them, so that its own
+        # matrix and `env` never meet the caller's text; the caller's text goes in afterwards.
+        inputs = {
+            name: f"${{{{ inputs.{name} }}}}" if has_expression(text) else text
+            for name, text in given.items()
+        }
         inner = self._scan_workflow(target.key, inputs, stack)
 
         def rename(job_id: str, name: str) -> list[str]:
-            return scope_names(called, job_id, name)
+            return [
+                resolve_inputs(make_opaque(text), given)
+                for text in scope_names(called, job_id, name)
+            ]
 
         # Downloads first: a job of the called workflow cannot take what a sibling job of it uploads
         # unless it waits for it, and the flow of the called workflow has already settled that.
@@ -274,6 +283,19 @@ class Engine:
             self._scan_steps(self._actions[key].runs.get("steps"), inputs, key, stack, scan)
             self._action_memo[memo_key] = scan
         return self._action_memo[memo_key]
+
+
+def _readable(found: Handoffs) -> Handoffs:
+    """Drop the marks that kept a called workflow's own expressions out of the caller's reach."""
+
+    def clear(text: str) -> str:
+        return text.replace(OPAQUE, "")
+
+    return Handoffs(
+        edges=[replace(edge, files=tuple(map(clear, edge.files))) for edge in found.edges],
+        exits=[replace(row, name=clear(row.name)) for row in found.exits],
+        entries=[replace(row, name=clear(row.name)) for row in found.entries],
+    )
 
 
 def resolve_inputs(text: str, context: Context) -> str:

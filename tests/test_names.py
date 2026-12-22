@@ -1,6 +1,6 @@
 import unittest
 
-from actions_atlas._names import MAX_MATRIX_NAMES, Matrix, scope_names
+from actions_atlas._names import MAX_MATRIX_NAMES, OPAQUE, Matrix, make_opaque, scope_names
 from actions_atlas.model import Workflow
 from helpers import RepoCase
 
@@ -273,3 +273,25 @@ class ScopeNamesTests(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MakeOpaqueTests(unittest.TestCase):
+    def test_an_expression_about_the_jobs_of_the_workflow_is_marked(self):
+        for text in (
+            "${{ matrix.k }}",
+            "${{ needs.a.outputs.b }}",
+            "${{ env.N }}",
+            "${{ steps.s.outputs.o }}",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(make_opaque(f"x-{text}"), "x-${{" + OPAQUE + text[3:])
+
+    def test_the_inputs_and_the_context_of_the_run_are_left_alone(self):
+        text = "${{ inputs.n }}-${{ vars.V }}-${{ github.sha }}"
+
+        self.assertEqual(make_opaque(text), text)
+
+    def test_a_marked_expression_is_not_marked_twice(self):
+        once = make_opaque("${{ matrix.k }}")
+
+        self.assertEqual(make_opaque(once), once)

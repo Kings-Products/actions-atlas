@@ -210,7 +210,8 @@ Notes:
      `pattern`, which is neither traced nor expanded. A name written in a called workflow is read
      there, with that workflow's own matrix and `env` (a job `env` key that is not plain text hides
      the workflow's), before the caller sees it; what it leaves unresolved is never read against the
-     caller and matches only as `uncertain`.
+     caller and matches only as `uncertain`. The text the caller passes through `with:` is the
+     caller's own, and is read there.
   4. The same expression on both sides is one artifact; it does not cover globs. It is certain when
      its value is the same for the whole run (`github.*` except `job` and `action*`, `needs.*`,
      `inputs.*`, `vars.*`, an `env` key of the workflow that no job redefines, a `matrix` key defined
