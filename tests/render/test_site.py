@@ -1,0 +1,262 @@
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from actions_atlas import read_repository
+from actions_atlas.render import build_site
+from render.support import FULL_FILES, SiteCase, broken_links, iter_html, read_page
+
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "full"
+HOSTILE = '<script>alert("x")</script> & \'quotes\' "double"'
+
+
+class PageSetTests(SiteCase):
+    def test_every_action_and_workflow_gets_a_page_and_there_is_a_catalog(self):
+        site = self.build(FULL_FILES)
+
+        pages = sorted(str(p.relative_to(site)) for p in iter_html(site))
+
+        self.assertEqual(
+            pages,
+            [
+                "actions/build.html",
+                "actions/git/tag.html",
+                "actions/git/untag.html",
+                "actions/image.html",
+                "actions/node.html",
+                "actions/repository-root.html",
+                "index.html",
+                "workflows/ci.html",
+                "workflows/leaf.html",
+                "workflows/push.html",
+            ],
+        )
+
+    def test_the_site_ships_one_stylesheet_and_one_script(self):
+        site = self.build(FULL_FILES)
+
+        assets = sorted(p.name for p in (site / "assets").iterdir())
+
+        self.assertEqual(assets, ["site.css", "site.js"])
+
+    def test_a_pages_marker_file_keeps_github_pages_from_ignoring_folders(self):
+        site = self.build(FULL_FILES)
+
+        self.assertTrue((site / ".nojekyll").is_file())
+
+    def test_a_second_build_replaces_the_pages_of_the_first(self):
+        site = self.build(FULL_FILES)
+        stale = site / "actions" / "gone.html"
+        stale.write_text("old", encoding="utf-8")
+
+        build_site(read_repository(self.root, "acme/tools"), site)
+
+        self.assertFalse(stale.exists())
+
+    def test_files_next_to_the_site_are_left_alone(self):
+        site = self.build(FULL_FILES)
+        (site / "CNAME").write_text("docs.example.test", encoding="utf-8")
+
+        build_site(read_repository(self.root, "acme/tools"), site)
+
+        self.assertTrue((site / "CNAME").exists())
+
+
+class DeterminismTests(SiteCase):
+    def test_two_builds_of_the_same_repository_are_byte_identical(self):
+        model = self.read(FULL_FILES, repository="acme/tools")
+
+        first = self.tree(self.build_model(model))
+        second = self.tree(self.build_model(model))
+
+        self.assertEqual(first, second)
+
+    def test_the_output_holds_no_timestamp_or_absolute_path(self):
+        site = self.build(FULL_FILES)
+
+        text = "".join(p.read_text(encoding="utf-8") for p in iter_html(site))
+
+        self.assertNotIn(str(self.root), text)
+        self.assertIsNone(re.search(r"20\d\d-\d\d-\d\d", text))
+
+
+class LinkTests(SiteCase):
+    def test_every_internal_link_resolves_to_a_generated_file_and_anchor(self):
+        site = self.build(FULL_FILES)
+
+        self.assertEqual(broken_links(site), [])
+
+    def test_the_fixture_repository_has_no_broken_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_site(read_repository(FIXTURE, "fixture/repo"), Path(tmp))
+
+            self.assertEqual(broken_links(Path(tmp)), [])
+
+    def test_links_survive_a_site_moved_to_a_sub_path(self):
+        site = self.build(FULL_FILES)
+
+        hrefs = read_page(site, "actions/git/tag.html").hrefs()
+
+        self.assertTrue(all(not h.startswith("/") for h in hrefs))
+
+    def test_the_link_checker_reports_a_missing_file(self):
+        site = self.build(FULL_FILES)
+        (site / "workflows" / "leaf.html").unlink()
+
+        self.assertTrue(any("leaf.html" in line for line in broken_links(site)))
+
+    def test_the_link_checker_reports_a_missing_anchor(self):
+        site = self.build(FULL_FILES)
+        page = site / "index.html"
+        page.write_text(
+            page.read_text(encoding="utf-8").replace(
+                "</body>", '<a href="actions/build.html#nope">x</a></body>'
+            )
+        )
+
+        self.assertTrue(any("missing anchor" in line for line in broken_links(site)))
+
+
+class EscapingTests(SiteCase):
+    def hostile_site(self) -> Path:
+        h = json.dumps(HOSTILE)
+        return self.build(
+            {
+                "action.yml": f"name: n\ndescription: {h}\nruns: {{using: composite, steps: [{{name: {h}, run: x}}]}}\n",
+                "actions/bx/action.yml": f"name: {h}\ndescription: {h}\ninputs:\n  {h}: {{description: {h}, default: {h}}}\nruns: {{using: composite, steps: []}}\n",
+                ".github/workflows/w.yml": f"name: {h}\non:\n  workflow_call:\n    inputs:\n      {h}: {{description: {h}, type: string}}\njobs:\n  {h}:\n    runs-on: {h}\n    if: {h}\n    steps: [{{name: {h}, run: {h}, if: {h}}}]\n",
+            }
+        )
+
+    def test_hostile_text_never_reaches_the_page_as_markup(self):
+        site = self.hostile_site()
+
+        for path in iter_html(site):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("<script>alert", text, path.name)
+            self.assertNotIn("<b>x", text, path.name)
+
+    def test_hostile_text_is_shown_as_text(self):
+        site = self.hostile_site()
+
+        self.assertIn(
+            '<script>alert("x")</script>', read_page(site, "actions/repository-root.html").text()
+        )
+
+    def test_hostile_attribute_values_cannot_break_out_of_the_attribute(self):
+        site = self.hostile_site()
+
+        page = read_page(site, "index.html")
+
+        self.assertEqual([e for e in page.elements if "onerror" in e.attrs], [])
+
+    def test_the_catalog_still_parses_with_hostile_names_and_descriptions(self):
+        site = self.hostile_site()
+
+        rows = read_page(site, "index.html").find("a", cls="cat-row")
+
+        self.assertEqual(len(rows), 3)
+
+
+class TemplateLeftoverTests(SiteCase):
+    def test_no_template_syntax_is_left_in_the_output(self):
+        site = self.build(FULL_FILES)
+
+        for path in iter_html(site):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"\{%|%\}|(?<!\$)\{\{|(?<! )\}\}(?! \})", path.name)
+
+    def test_workflow_expressions_from_the_repository_survive_as_text(self):
+        site = self.build(FULL_FILES)
+
+        self.assertIn("${{ steps.t.outputs.result }}", read_page(site, "workflows/ci.html").text())
+
+
+class EmbedTests(SiteCase):
+    def test_embed_pages_have_no_sidebar_and_no_theme_toggle(self):
+        site = self.build(FULL_FILES, embed=True)
+
+        for path in iter_html(site):
+            page = read_page(site, str(path.relative_to(site)))
+            self.assertEqual(page.find("nav", cls="sidebar"), [], path.name)
+            self.assertEqual(page.find("button", cls="theme-btn"), [], path.name)
+
+    def test_embed_pages_keep_the_content_and_the_outline(self):
+        site = self.build(FULL_FILES, embed=True)
+
+        page = read_page(site, "workflows/ci.html")
+
+        self.assertIn("Graph", page.section_titles())
+        self.assertEqual(len(page.find("nav", cls="toc")), 2)
+
+    def test_embed_pages_still_link_to_each_other_with_relative_links(self):
+        site = self.build(FULL_FILES, embed=True)
+
+        self.assertEqual(broken_links(site), [])
+
+    def test_normal_pages_have_a_sidebar_and_a_theme_toggle(self):
+        site = self.build(FULL_FILES)
+
+        page = read_page(site, "workflows/ci.html")
+
+        self.assertEqual(len(page.find("nav", cls="sidebar")), 1)
+        self.assertEqual(len(page.find("button", cls="theme-btn")), 1)
+
+
+class BaseUrlTests(SiteCase):
+    def test_a_base_url_prefixes_internal_links_and_assets(self):
+        site = self.build(FULL_FILES, base_url="https://host.test/docs")
+
+        hrefs = read_page(site, "actions/git/tag.html").hrefs()
+
+        self.assertIn("https://host.test/docs/assets/site.css", hrefs)
+        self.assertIn("https://host.test/docs/actions/build.html", hrefs)
+
+
+class StyleTests(SiteCase):
+    def test_the_default_style_loads_only_the_site_sheet(self):
+        site = self.build(FULL_FILES)
+
+        sheets = [h for h in read_page(site, "index.html").hrefs() if h.endswith(".css")]
+
+        self.assertEqual(sheets, ["assets/site.css"])
+
+    def test_a_custom_style_is_copied_and_loaded_after_the_site_sheet(self):
+        css = self.root / "mine.css"
+        css.parent.mkdir(parents=True, exist_ok=True)
+        css.write_text(":root { --accent: red; }", encoding="utf-8")
+
+        site = self.build(FULL_FILES, style=css)
+
+        sheets = [h for h in read_page(site, "index.html").hrefs() if h.endswith(".css")]
+        self.assertEqual(sheets, ["assets/site.css", "assets/style.css"])
+        self.assertIn("--accent: red", (site / "assets" / "style.css").read_text(encoding="utf-8"))
+
+    def test_the_stylesheet_declares_its_tokens_in_one_root_block(self):
+        css = (Path(__file__).parents[2] / "src/actions_atlas/static/site.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertEqual(len(re.findall(r"^:root \{", css, re.M)), 1)
+        self.assertIn("--accent:", css.split("/* ---------- 2. Base")[0])
+
+
+class ExternalResourceTests(SiteCase):
+    def test_no_page_loads_anything_from_another_origin(self):
+        site = self.build(FULL_FILES)
+
+        for path in iter_html(site):
+            page = read_page(site, str(path.relative_to(site)))
+            loaded = [
+                h
+                for h in page.hrefs()
+                if h.startswith("http")
+                and not any(e.tag == "a" and e.attrs.get("href") == h for e in page.elements)
+            ]
+            self.assertEqual(loaded, [], path.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

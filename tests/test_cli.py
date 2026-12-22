@@ -6,12 +6,7 @@ import unittest
 from pathlib import Path
 
 from actions_atlas import __version__
-from actions_atlas.cli import (
-    NOT_IMPLEMENTED_EXIT_CODE,
-    USAGE_EXIT_CODE,
-    WRITE_ERROR_EXIT_CODE,
-    main,
-)
+from actions_atlas.cli import USAGE_EXIT_CODE, WRITE_ERROR_EXIT_CODE, main
 
 FULL = Path(__file__).parent / "fixtures" / "full"
 
@@ -34,18 +29,72 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(out.strip(), f"actions-atlas {__version__}")
 
 
-class BuildStubTests(unittest.TestCase):
-    def test_build_exits_with_the_not_implemented_code(self):
-        code, _, err = run("build", "some/repo", "-o", "out")
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "site"
 
-        self.assertEqual(code, NOT_IMPLEMENTED_EXIT_CODE)
-        self.assertIn("not implemented yet", err)
+    def test_build_writes_the_catalog_and_a_page_per_action_and_workflow(self):
+        code, _, _ = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, 0)
+        self.assertTrue((self.out / "index.html").is_file())
+        self.assertTrue((self.out / "assets" / "site.css").is_file())
+        self.assertTrue((self.out / "workflows" / "ci.html").is_file())
 
     def test_build_requires_an_output_folder(self):
         code, _, err = run("build", "some/repo")
 
         self.assertEqual(code, USAGE_EXIT_CODE)
         self.assertIn("--output", err)
+
+    def test_build_of_a_missing_folder_is_a_usage_error(self):
+        code, _, err = run("build", "/nonexistent/repo", "-o", str(self.out))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("is not a folder", err)
+
+    def test_build_with_an_unknown_style_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--style", "nope")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nope", err)
+
+    def test_build_with_a_bad_coverage_file_is_a_usage_error(self):
+        code, _, err = run(
+            "build", str(FULL), "-o", str(self.out), "--coverage", "/nonexistent.json"
+        )
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("nonexistent.json", err)
+
+    def test_build_with_a_malformed_repository_is_a_usage_error(self):
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "nope")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("owner/name", err)
+
+    def test_build_into_an_output_that_is_a_file_exits_with_the_write_error_code(self):
+        blocker = self.out / "blocker"
+        self.out.mkdir()
+        blocker.write_text("x", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(blocker), "--repository", "fixture/repo")
+
+        self.assertEqual(code, WRITE_ERROR_EXIT_CODE)
+        self.assertIn("cannot write", err)
+
+    def test_the_embed_flag_leaves_out_the_sidebar(self):
+        run("build", str(FULL), "-o", str(self.out), "--embed")
+
+        self.assertNotIn('class="sidebar"', (self.out / "index.html").read_text(encoding="utf-8"))
+
+    def test_the_ref_flag_sets_the_ref_of_usage_snippets(self):
+        run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo", "--ref", "v7")
+
+        page = (self.out / "workflows" / "reusable.html").read_text(encoding="utf-8")
+        self.assertIn("@v7", page)
 
     def test_a_subcommand_is_required(self):
         code, _, _ = run()
