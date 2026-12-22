@@ -7,6 +7,7 @@ from typing import Any
 
 from markupsafe import Markup
 
+from ..model import Requirement, RequirementKind
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
@@ -18,12 +19,19 @@ from ._views import (
     InputsTable,
     OutputsBody,
     ParamRow,
+    RequirementGroup,
+    RequirementItem,
+    RequirementsBody,
     SecretsBody,
 )
 
 TABLE_LIMIT = 15
 GROUP_MIN_SIZE = 3
 GENERAL_GROUP = "General"
+_REQUIREMENT_LABELS = {
+    RequirementKind.ENV: "Environment variable",
+    RequirementKind.PERMISSION: "Token permission",
+}
 
 
 def _prose(
@@ -137,3 +145,28 @@ def secrets_body(
             )
         )
     return SecretsBody(tuple(rows))
+
+
+def requirements_body(
+    ctx: SiteContext,
+    page_id: str,
+    requirements: list[Requirement],
+    links: PageLinks,
+    own_key: str,
+) -> RequirementsBody:
+    """The requirements grouped by the sentence that states them, so it is shown only once."""
+    by_sentence: dict[str, list[RequirementItem]] = {}
+    for item in requirements:
+        by_sentence.setdefault(item.text, []).append(
+            RequirementItem(
+                id=dom_id(page_id, "requirement", item.name),
+                name=item.name,
+                label=_REQUIREMENT_LABELS[item.kind],
+            )
+        )
+    return RequirementsBody(
+        tuple(
+            RequirementGroup(tuple(items), ctx.prose.inline(sentence, links, (own_key,)))
+            for sentence, items in by_sentence.items()
+        )
+    )

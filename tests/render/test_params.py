@@ -1,10 +1,12 @@
 import unittest
 
+from actions_atlas.model import Requirement, RequirementKind
 from actions_atlas.render._params import (
     GENERAL_GROUP,
     TABLE_LIMIT,
     inputs_body,
     outputs_body,
+    requirements_body,
     secrets_body,
 )
 from render.support import SiteCase
@@ -146,6 +148,51 @@ class OutputsAndSecretsTests(ParamsCase):
             [(r.name, r.required) for r in body.rows], [("token", True), ("other", False)]
         )
         self.assertEqual(body.rows[0].id, "p-secret-token")
+
+
+class RequirementsBodyTests(ParamsCase):
+    def groups(self, *items):
+        return requirements_body(self.ctx, "p", list(items), self.links, "x").groups
+
+    def test_an_item_carries_its_name_its_kind_in_words_and_its_anchor(self):
+        text = "Needs GH_TOKEN in env and actions: write."
+
+        group = self.groups(
+            Requirement(RequirementKind.ENV, "GH_TOKEN", text),
+            Requirement(RequirementKind.PERMISSION, "actions: write", text),
+        )[0]
+
+        self.assertEqual(
+            [(i.id, i.name, i.label) for i in group.items],
+            [
+                ("p-requirement-GH_TOKEN", "GH_TOKEN", "Environment variable"),
+                ("p-requirement-actions_write", "actions: write", "Token permission"),
+            ],
+        )
+
+    def test_items_of_one_sentence_share_a_group_and_the_others_do_not(self):
+        groups = self.groups(
+            Requirement(RequirementKind.PERMISSION, "contents: read", "Needs both."),
+            Requirement(RequirementKind.PERMISSION, "pages: write", "Needs both."),
+            Requirement(RequirementKind.PERMISSION, "issues: write", "Needs another."),
+        )
+
+        self.assertEqual(
+            [([i.name for i in g.items], str(g.description)) for g in groups],
+            [
+                (["contents: read", "pages: write"], "Needs both."),
+                (["issues: write"], "Needs another."),
+            ],
+        )
+
+    def test_the_sentence_is_rendered_with_its_inline_code_and_escaped(self):
+        item = Requirement(RequirementKind.ENV, "A_B", "Needs `A_B` <script>x</script> in the env.")
+
+        description = str(self.groups(item)[0].description)
+
+        self.assertIn("<code>A_B</code>", description)
+        self.assertIn("&lt;script&gt;", description)
+        self.assertNotIn("<script>", description)
 
 
 if __name__ == "__main__":
