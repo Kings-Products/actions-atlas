@@ -65,7 +65,7 @@ names a program does not run it. Git's own refusal to open a repository owned by
 
 | Source | Key in the model |
 |---|---|
-| Every `action.yml` / `action.yaml`, except below `.git`, `node_modules`, `__tests__`, `fixtures`, `testdata` | `actions`, keyed as described below |
+| Every `action.yml` / `action.yaml`, except below `.git`, `node_modules`, `__tests__`, `fixtures`, `testdata` (the `exclude` key of the config replaces that list, see below; `.git` is always left out) | `actions`, keyed as described below |
 | Every `.yml` / `.yaml` directly in `.github/workflows/` | `workflows`, keyed by the file name without extension |
 
 An action without `runs.using` and any file that is not valid YAML go to `skipped`. When a folder
@@ -107,10 +107,11 @@ Notes:
   expression is an `exit` only when no download in the workflow can match it, so a name that is only an
   expression matches every download.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
-  matched by a rule. An `entry` is a file brought into the run by a rule. `via` is `step`, the local
-  action that holds the step, or `workflow <key>` for a called local workflow. Uploads inside local
-  composite actions and called workflows are attributed to the calling job, with `${{ inputs.x }}`
-  resolved from the caller's `with`, then the input default.
+  matched by a rule. An `entry` is a file brought into the run by a rule. `via` is the local action a
+  rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for
+  a step written in the job, else the local composite action that holds the step; `workflow <key>` for a
+  called local workflow. Uploads inside local composite actions and called workflows are attributed to
+  the calling job, with `${{ inputs.x }}` resolved from the caller's `with`, then the input default.
 
 ### Handoff rules
 
@@ -120,7 +121,7 @@ Built-in rules cover `gh release upload`, `actions/upload-pages-artifact`, `acti
 
 ```yaml
 handoffs:
-  - action: git/release-publish   # a local action, by its key
+  - action: git/release-publish   # a local action: its key, short name or folder path
     input: asset-path             # optional: only when the step sets this input
     role: exit                    # exit or entry
     kind: release-asset           # free text shown in the docs
@@ -135,9 +136,28 @@ handoffs:
     name: downloaded file
 ```
 
+A rule names a local action by its key, by its short name (the folder below a top-level `actions/` or
+`.github/actions/`) or by its folder path, so it keeps matching when a same-named sibling turns every
+key into a full path. A name that matches two actions (`publish` when both `actions/publish` and
+`.github/actions/publish` exist) or none is a usage error that lists the candidates; spell the folder
+path to pick one.
+
 Each rule sets exactly one of `action`, `uses`, `run`, plus `role`, `kind` and `name`; `uses` has no
 `@ref`, and every field is text. A misspelt top-level key (the only one is `handoffs`), an unknown rule
 field, a value of the wrong type or a file that is not valid UTF-8 is a usage error (exit code 2).
+
+### Excluded folders
+
+```yaml
+exclude:          # replaces the default list: node_modules, __tests__, fixtures, testdata
+  - node_modules
+  - examples/legacy
+```
+
+Each entry is a folder name, which is skipped at any depth, or a path from the repository root
+(`examples/legacy`), which is skipped only there. An empty list excludes nothing, `.git` is always left
+out, and an entry that is empty, absolute or holds `.` or `..` is a usage error. Only the search for
+`action.yml` files uses the list; the workflows folder is always read.
 
 ## Development
 

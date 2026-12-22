@@ -1,6 +1,6 @@
 import unittest
 
-from actions_atlas import Edge, Handoff, HandoffKind
+from actions_atlas import ConfigError, Edge, Handoff, HandoffKind
 from actions_atlas._handoffs import input_context, iter_strings, resolve_inputs, to_str
 from helpers import RepoCase, action
 
@@ -724,6 +724,54 @@ class EntryAndConfigTests(RepoCase):
         model = self.read(files, config=self.root / "other.yml")
 
         self.assertEqual(model.workflows["w"].handoffs.entries, [])
+
+    PUBLISH_RULE = "handoffs:\n  - {action: publish, role: exit, kind: k, name: n}\n"
+
+    def publish_files(self, extra: dict[str, str]) -> dict[str, str]:
+        return {
+            "actions-atlas.yml": self.PUBLISH_RULE,
+            "actions/publish/action.yml": action(),
+            ".github/workflows/w.yml": wf(job("a", "      - uses: ./actions/publish\n")),
+            **extra,
+        }
+
+    def test_an_action_rule_matches_the_action_by_its_name(self):
+        exits = self.read(self.publish_files({})).workflows["w"].handoffs.exits
+
+        self.assertEqual([(row.job, row.via) for row in exits], [("a", "publish")])
+
+    def test_an_action_rule_that_a_same_named_action_makes_ambiguous_is_a_config_error(self):
+        sibling = {".github/actions/publish/action.yml": action()}
+
+        with self.assertRaisesRegex(ConfigError, "more than one action"):
+            self.read(self.publish_files(sibling))
+
+    def test_an_action_rule_by_folder_path_matches_one_of_two_same_named_actions(self):
+        files = self.publish_files({".github/actions/publish/action.yml": action()})
+        files["actions-atlas.yml"] = self.PUBLISH_RULE.replace("publish,", "actions/publish,")
+
+        exits = self.read(files).workflows["w"].handoffs.exits
+
+        self.assertEqual([(row.job, row.via) for row in exits], [("a", "actions/publish")])
+
+    def test_an_action_rule_that_names_no_action_is_a_config_error(self):
+        files = self.publish_files({})
+        files["actions-atlas.yml"] = self.PUBLISH_RULE.replace("publish,", "ghost,")
+
+        with self.assertRaisesRegex(ConfigError, "'ghost' matches no action"):
+            self.read(files)
+
+    def test_via_of_an_action_rule_is_the_action_the_step_runs(self):
+        files = self.publish_files(
+            {
+                "actions/outer/action.yml": action(steps="- uses: ./actions/publish\n"),
+                ".github/workflows/w.yml": wf(job("a", "      - uses: ./actions/outer\n")),
+            }
+        )
+
+        exits = self.read(files).workflows["w"].handoffs.exits
+
+        self.assertEqual([(row.job, row.via) for row in exits], [("a", "publish")])
 
     def test_there_are_no_repository_specific_rules_without_a_config(self):
         files = self.files()

@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from actions_atlas import ConfigError, HandoffKind, Role
-from actions_atlas._rules import DEFAULT_RULES, Rule, find_config, load_rules
+from actions_atlas import Action, ActionType, ConfigError, HandoffKind, Role
+from actions_atlas._discovery import EXCLUDED_DIRS
+from actions_atlas._rules import DEFAULT_RULES, Rule, bind_actions, find_config, load_config
 
 
 class LoadRulesTests(unittest.TestCase):
@@ -15,10 +16,10 @@ class LoadRulesTests(unittest.TestCase):
     def load(self, text: str) -> tuple[Rule, ...]:
         path = self.dir / "c.yml"
         path.write_text(text, encoding="utf-8")
-        return load_rules(path)
+        return load_config(path).rules
 
     def test_no_file_gives_the_defaults(self):
-        self.assertEqual(load_rules(None), DEFAULT_RULES)
+        self.assertEqual(load_config(None).rules, DEFAULT_RULES)
 
     def test_an_empty_file_gives_the_defaults(self):
         self.assertEqual(self.load(""), DEFAULT_RULES)
@@ -48,7 +49,7 @@ class LoadRulesTests(unittest.TestCase):
 
     def test_a_missing_file_raises_a_config_error(self):
         with self.assertRaises(ConfigError):
-            load_rules(self.dir / "absent.yml")
+            load_config(self.dir / "absent.yml")
 
     def test_broken_yaml_raises_a_config_error(self):
         with self.assertRaises(ConfigError):
@@ -124,7 +125,7 @@ class LoadRulesTests(unittest.TestCase):
         path.write_bytes(b"handoffs: []\n# \xff\n")
 
         with self.assertRaises(ConfigError):
-            load_rules(path)
+            load_config(path)
 
     def test_a_config_value_that_yaml_1_1_reads_as_a_boolean_stays_text(self):
         rules = self.load("handoffs:\n  - {run: x, role: exit, kind: on, name: n}\n")
@@ -136,6 +137,100 @@ class LoadRulesTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ConfigError, "handoffs rule 2"):
             self.load(text)
+
+
+class ExcludeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def exclude(self, text: str) -> tuple[str, ...]:
+        path = self.dir / "c.yml"
+        path.write_text(text, encoding="utf-8")
+        return load_config(path).exclude
+
+    def test_without_the_key_the_default_folders_are_kept(self):
+        self.assertEqual(self.exclude("handoffs: []\n"), EXCLUDED_DIRS)
+
+    def test_a_declared_list_replaces_the_default(self):
+        self.assertEqual(
+            self.exclude("exclude: [dist, docs/examples]\n"), ("dist", "docs/examples")
+        )
+
+    def test_an_empty_list_excludes_nothing(self):
+        self.assertEqual(self.exclude("exclude: []\n"), ())
+
+    def test_a_dot_slash_and_trailing_slash_are_dropped_and_repeats_kept_once(self):
+        self.assertEqual(self.exclude("exclude: ['./a/b/', a/b, c/]\n"), ("a/b", "c"))
+
+    def test_exclude_that_is_not_a_list_raises_a_config_error(self):
+        for value in ("dist", "null", "{a: 1}"):
+            with self.subTest(value), self.assertRaisesRegex(ConfigError, "exclude must be a list"):
+                self.exclude(f"exclude: {value}\n")
+
+    def test_an_entry_that_is_not_text_raises_a_config_error(self):
+        with self.assertRaisesRegex(ConfigError, "exclude entries must be strings"):
+            self.exclude("exclude: [3]\n")
+
+    def test_an_entry_that_leaves_the_repository_or_is_empty_raises_a_config_error(self):
+        for entry in ("''", "/abs", "../up", "a/../b", "a/./b", "a\\\\b", "'.'"):
+            with self.subTest(entry), self.assertRaisesRegex(ConfigError, "exclude entry"):
+                self.exclude(f"exclude: [{entry}]\n")
+
+
+def local(source: str) -> Action:
+    return Action(None, None, {}, {}, {}, ActionType.COMPOSITE, "composite", source)
+
+
+class BindActionsTests(unittest.TestCase):
+    def rule(self, action: str) -> Rule:
+        return Rule(Role.EXIT, "k", "n", action=action)
+
+    def bind(self, action: str, sources: list[str], keys: list[str]) -> str | None:
+        actions = {key: local(source) for key, source in zip(keys, sources, strict=True)}
+        return bind_actions((self.rule(action),), actions)[0].action
+
+    def test_a_unique_short_key_is_found_by_key_short_name_and_folder(self):
+        for name in ("publish", "actions/publish", "./actions/publish/"):
+            with self.subTest(name):
+                self.assertEqual(
+                    self.bind(name, ["actions/publish/action.yml"], ["publish"]), "publish"
+                )
+
+    def test_a_short_name_still_finds_the_action_when_its_key_became_the_folder_path(self):
+        found = self.bind("publish", ["actions/publish/action.yml"], ["actions/publish"])
+
+        self.assertEqual(found, "actions/publish")
+
+    def test_the_folder_path_names_one_of_two_actions_with_the_same_short_name(self):
+        sources = ["actions/publish/action.yml", ".github/actions/publish/action.yml"]
+        keys = ["actions/publish", ".github/actions/publish"]
+
+        found = self.bind(".github/actions/publish", sources, keys)
+
+        self.assertEqual(found, ".github/actions/publish")
+
+    def test_a_short_name_shared_by_two_actions_is_ambiguous(self):
+        sources = ["actions/publish/action.yml", ".github/actions/publish/action.yml"]
+        keys = ["actions/publish", ".github/actions/publish"]
+
+        with self.assertRaisesRegex(
+            ConfigError, r"'publish' matches more than one action \(.*actions/publish"
+        ):
+            self.bind("publish", sources, keys)
+
+    def test_a_name_that_matches_no_action_raises_a_config_error_that_lists_the_known_ones(self):
+        with self.assertRaisesRegex(ConfigError, r"'ghost' matches no action .*actions: a, b"):
+            self.bind("ghost", ["a/action.yml", "b/action.yml"], ["a", "b"])
+
+    def test_the_root_action_is_named_by_a_dot(self):
+        self.assertEqual(self.bind(".", ["action.yml"], ["."]), ".")
+
+    def test_other_rules_are_untouched(self):
+        rules = (Rule(Role.EXIT, "k", "n", run="x"),)
+
+        self.assertEqual(bind_actions(rules, {}), rules)
 
 
 class FindConfigTests(unittest.TestCase):

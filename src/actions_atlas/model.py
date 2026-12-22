@@ -99,7 +99,9 @@ class Handoff:
     kind: HandoffKind | str
     name: str
     via: str
-    """`step`, the local action that holds the step, or `workflow <key>` for a called workflow."""
+    """What carries the handoff: the local action a rule names (`action:` rules), else `step` for a
+    step written in the job or the local action that holds the step; `workflow <key>` for a called
+    workflow."""
     condition: str | None = None
     """The `if` of the step, kept for run artifacts."""
 

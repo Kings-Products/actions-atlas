@@ -14,6 +14,19 @@ from actions_atlas._handoffs import Engine
 from helpers import FIXTURES, RepoCase
 
 
+class ExcludeConfigTests(RepoCase):
+    def test_the_exclude_list_of_the_config_replaces_the_default_folders(self):
+        model = self.read(
+            {
+                "actions-atlas.yml": "exclude: [build]\n",
+                "build/a/action.yml": "runs: {using: composite}\n",
+                "fixtures/b/action.yml": "runs: {using: composite}\n",
+            }
+        )
+
+        self.assertEqual(list(model.actions), ["fixtures/b"])
+
+
 class FullFixtureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

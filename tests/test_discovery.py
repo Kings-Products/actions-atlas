@@ -165,6 +165,46 @@ class ActionDiscoveryTests(RepoCase):
 
         self.assertEqual(list(found.actions), ["x/keep"])
 
+    def test_a_declared_list_replaces_the_default_folders(self):
+        self.write({"x/fixtures/action.yml": action(), "x/dist/action.yml": action()})
+
+        found = discover(self.root, ["dist"])
+
+        self.assertEqual(list(found.actions), ["x/fixtures"])
+
+    def test_a_declared_name_is_excluded_at_any_depth(self):
+        self.write(
+            {
+                "dist/action.yml": action(),
+                "a/b/dist/action.yml": action(),
+                "a/ok/action.yml": action(),
+            }
+        )
+
+        found = discover(self.root, ["dist"])
+
+        self.assertEqual(list(found.actions), ["a/ok"])
+
+    def test_a_declared_path_is_excluded_only_from_the_repository_root(self):
+        self.write(
+            {
+                "docs/examples/action.yml": action(),
+                "docs/examples/inner/action.yml": action(),
+                "other/docs/examples/action.yml": action(),
+            }
+        )
+
+        found = discover(self.root, ["docs/examples"])
+
+        self.assertEqual(list(found.actions), ["other/docs/examples"])
+
+    def test_the_git_folder_is_left_out_even_when_the_list_is_empty(self):
+        self.write({".git/x/action.yml": action(), "ok/action.yml": action()})
+
+        found = discover(self.root, [])
+
+        self.assertEqual(list(found.actions), ["ok"])
+
     def test_a_root_living_under_a_folder_called_fixtures_is_still_scanned(self):
         found = discover(FIXTURES / "full")
 
