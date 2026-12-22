@@ -46,8 +46,11 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF", "D"]
 
 [tool.ruff.lint.per-file-ignores]
-# Fixture YAML is written inline, one line per YAML line.
-"tests/*" = ["E501"]
+# Fixture YAML is written inline, one line per YAML line; tests are described by their names.
+"tests/*" = ["E501", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

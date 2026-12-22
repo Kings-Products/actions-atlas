@@ -3,8 +3,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from actions_atlas.model import Model
-from actions_atlas.reader import read_repository
+from actions_atlas import Model, Workflow, read_repository
+from actions_atlas._discovery import Discovery, discover
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -23,13 +23,21 @@ class RepoCase(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
 
-    def read(self, files: dict[str, str] | None = None, **options) -> Model:
+    def read(
+        self,
+        files: dict[str, str] | None = None,
+        repository: str | None = None,
+        config: Path | None = None,
+    ) -> Model:
         self.write(files or {})
-        return read_repository(self.root, **options)
+        return read_repository(self.root, repository=repository, config=config)
 
-    def workflow(self, text: str, **options):
-        model = self.read({".github/workflows/w.yml": text}, **options)
-        return model.workflows["w"]
+    def discover(self, files: dict[str, str]) -> Discovery:
+        self.write(files)
+        return discover(self.root)
+
+    def workflow(self, text: str) -> Workflow:
+        return self.read({".github/workflows/w.yml": text}).workflows["w"]
 
 
 def action(using: str = "composite", steps: str = "", extra: str = "") -> str:

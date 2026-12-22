@@ -6,15 +6,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from actions_atlas import __version__
-from actions_atlas.reader import read_repository
-from actions_atlas.rules import ConfigError
+from . import __version__
+from ._rules import ConfigError
+from .reader import read_repository
 
 NOT_IMPLEMENTED_EXIT_CODE = 2
 USAGE_EXIT_CODE = 2
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the parser with its `build` and `inspect` subcommands."""
     parser = argparse.ArgumentParser(
         prog="actions-atlas",
         description="Generate a static reference site from a GitHub Actions repository.",
@@ -40,31 +41,44 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _inspect(args: argparse.Namespace) -> int:
-    if not args.repo.is_dir():
-        print(f"actions-atlas: {args.repo} is not a folder", file=sys.stderr)
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line.
+
+    Args:
+        argv: The arguments after the program name; defaults to `sys.argv`.
+
+    Returns:
+        The exit code: 0 on success, 2 for a usage error or the unimplemented `build`.
+    """
+    args = build_parser().parse_args(argv)
+    if args.command == "inspect":
+        return _inspect(args.repo, args.output, args.repository, args.config)
+    print("actions-atlas: 'build' is not implemented yet", file=sys.stderr)
+    return NOT_IMPLEMENTED_EXIT_CODE
+
+
+def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
+    """Print or save the JSON model of `repo`."""
+    if not repo.is_dir():
+        print(f"actions-atlas: {repo} is not a folder", file=sys.stderr)
         return USAGE_EXIT_CODE
     try:
-        model = read_repository(args.repo, args.repository, args.config)
+        model = read_repository(repo, repository, config)
     except ConfigError as error:
         print(f"actions-atlas: {error}", file=sys.stderr)
         return USAGE_EXIT_CODE
     text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False) + "\n"
-    if args.output:
-        args.output.write_text(text, encoding="utf-8")
+    if output:
+        output.write_text(text, encoding="utf-8")
     else:
-        # Bytes keep the output UTF-8 whatever the terminal encoding is.
-        stream = getattr(sys.stdout, "buffer", None)
-        if stream is not None:
-            stream.write(text.encode("utf-8"))
-        else:
-            sys.stdout.write(text)
+        _write_stdout(text)
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if args.command == "inspect":
-        return _inspect(args)
-    print("actions-atlas: 'build' is not implemented yet", file=sys.stderr)
-    return NOT_IMPLEMENTED_EXIT_CODE
+def _write_stdout(text: str) -> None:
+    """Write UTF-8 bytes when the stream allows it, whatever the terminal encoding is."""
+    stream = getattr(sys.stdout, "buffer", None)
+    if stream is not None:
+        stream.write(text.encode("utf-8"))
+    else:
+        sys.stdout.write(text)

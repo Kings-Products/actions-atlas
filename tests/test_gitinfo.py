@@ -2,8 +2,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from actions_atlas import gitinfo
+from actions_atlas import _gitinfo as gitinfo
 
 
 def git(repo: Path, *args: str) -> None:
@@ -15,7 +16,7 @@ def git(repo: Path, *args: str) -> None:
 
 
 class ParseRemoteTests(unittest.TestCase):
-    def test_remote_forms(self):
+    def test_https_ssh_and_scp_remotes_give_owner_and_name(self):
         for url in (
             "https://github.com/own/repo.git",
             "https://github.com/own/repo",
@@ -26,7 +27,7 @@ class ParseRemoteTests(unittest.TestCase):
             with self.subTest(url):
                 self.assertEqual(gitinfo.parse_remote(url), "own/repo")
 
-    def test_unrecognised_url(self):
+    def test_an_unrecognised_url_gives_none(self):
         self.assertIsNone(gitinfo.parse_remote("repo"))
 
 
@@ -42,21 +43,25 @@ class GitFactsTests(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", name)
 
     def test_a_folder_that_is_not_a_repository_has_no_facts(self):
-        self.assertEqual(
-            (
-                gitinfo.repository_name(self.repo),
-                gitinfo.commit_sha(self.repo),
-                gitinfo.latest_version(self.repo),
-            ),
-            (None, None, None),
+        facts = (
+            gitinfo.repository_name(self.repo),
+            gitinfo.commit_sha(self.repo),
+            gitinfo.latest_version(self.repo),
         )
 
-    def test_a_repository_without_commits_or_tags(self):
+        self.assertEqual(facts, (None, None, None))
+
+    def test_a_repository_without_commits_has_no_ref(self):
         git(self.repo, "init", "-q")
+
         self.assertIsNone(gitinfo.commit_sha(self.repo))
+
+    def test_a_repository_without_tags_has_no_version(self):
+        git(self.repo, "init", "-q")
+
         self.assertIsNone(gitinfo.latest_version(self.repo))
 
-    def test_ref_and_the_highest_reachable_version_tag(self):
+    def test_the_version_is_the_highest_tag_reachable_from_head(self):
         git(self.repo, "init", "-q")
         self.commit("a")
         for tag in ("v1.2.0", "1.10.0", "v1.9.9", "v2", "v3.0.0-dev.1", "release"):
@@ -64,23 +69,29 @@ class GitFactsTests(unittest.TestCase):
         self.commit("b")
         git(self.repo, "tag", "v9.0.0")
         git(self.repo, "checkout", "-q", "HEAD~1")
+
         self.assertEqual(gitinfo.latest_version(self.repo), "1.10.0")
+
+    def test_the_ref_is_the_full_commit_sha(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+
         self.assertEqual(len(gitinfo.commit_sha(self.repo) or ""), 40)
 
-    def test_no_version_tag(self):
+    def test_tags_that_are_not_versions_are_ignored(self):
         git(self.repo, "init", "-q")
         self.commit()
         git(self.repo, "tag", "nightly")
+
         self.assertIsNone(gitinfo.latest_version(self.repo))
 
-    def test_origin_remote(self):
+    def test_the_repository_name_comes_from_the_origin_remote(self):
         git(self.repo, "init", "-q")
         git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
+
         self.assertEqual(gitinfo.repository_name(self.repo), "own/repo")
 
     def test_a_missing_git_executable_is_tolerated(self):
-        from unittest import mock
-
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):
             self.assertIsNone(gitinfo.commit_sha(self.repo))
 
