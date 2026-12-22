@@ -1,7 +1,9 @@
 """Matching of artifact names that may hold `${{ }}` expressions or glob patterns.
 
 An expression is only known at run time, so wherever one appears it stands for any text. Two names
-match when some text could satisfy both.
+match when some text could satisfy both. A name that is nothing but expressions is too vague for
+that: it matches only a name with the same expressions, so `${{ matrix.name }}` does not claim every
+literal name.
 """
 
 import fnmatch
@@ -29,6 +31,8 @@ def has_expression(name: str) -> bool:
 
 def names_match(upload: str, download_name: str) -> bool:
     """Tell whether an uploaded name and the `name` of a download can be the same artifact."""
+    if _only_expressions(upload) or _only_expressions(download_name):
+        return _spelling(upload) == _spelling(download_name)
     return _overlap(_name_tokens(upload), _name_tokens(download_name))
 
 
@@ -41,6 +45,16 @@ def pattern_matches(upload: str, pattern: str) -> bool:
     if not has_expression(upload):
         return fnmatch.fnmatchcase(upload, _EXPRESSION.sub("*", pattern))
     return _overlap(_name_tokens(upload), _pattern_tokens(pattern))
+
+
+def _only_expressions(name: str) -> bool:
+    """Tell whether a name holds expressions and no other text."""
+    return has_expression(name) and not _EXPRESSION.sub("", name).strip()
+
+
+def _spelling(name: str) -> str:
+    """Normalise a name for comparison: no space around or inside an expression, any case."""
+    return _EXPRESSION.sub(lambda found: re.sub(r"\s+", "", found.group()), name).strip().casefold()
 
 
 def _name_tokens(name: str) -> tuple[_Token, ...]:
