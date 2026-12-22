@@ -98,6 +98,39 @@ class LoadRulesTests(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "input must be a string"):
             self.load("handoffs:\n  - {run: x, input: 3, role: exit, kind: k, name: n}\n")
 
+    def test_a_matcher_that_is_not_text_raises_a_config_error(self):
+        for matcher in ("uses: 123", "action: [a]", "run: [curl]", "run: 1.5", "uses: null"):
+            with self.subTest(matcher), self.assertRaisesRegex(ConfigError, "must be a string"):
+                self.load(f"handoffs:\n  - {{{matcher}, role: exit, kind: k, name: n}}\n")
+
+    def test_an_empty_matcher_raises_a_config_error(self):
+        with self.assertRaisesRegex(ConfigError, "run must not be empty"):
+            self.load("handoffs:\n  - {run: '', role: exit, kind: k, name: n}\n")
+
+    def test_a_kind_that_is_not_text_raises_a_config_error(self):
+        with self.assertRaisesRegex(ConfigError, "kind must be a string"):
+            self.load("handoffs:\n  - {run: x, role: exit, kind: 5, name: n}\n")
+
+    def test_a_uses_with_a_ref_raises_a_config_error(self):
+        with self.assertRaisesRegex(ConfigError, "uses must not contain @ref"):
+            self.load("handoffs:\n  - {uses: acme/tool@v1, role: exit, kind: k, name: n}\n")
+
+    def test_an_unknown_top_level_key_raises_a_config_error(self):
+        with self.assertRaisesRegex(ConfigError, "unknown key.*handoff"):
+            self.load("handoff:\n  - {run: x, role: exit, kind: k, name: n}\n")
+
+    def test_a_file_that_is_not_utf8_raises_a_config_error(self):
+        path = self.dir / "c.yml"
+        path.write_bytes(b"handoffs: []\n# \xff\n")
+
+        with self.assertRaises(ConfigError):
+            load_rules(path)
+
+    def test_a_config_value_that_yaml_1_1_reads_as_a_boolean_stays_text(self):
+        rules = self.load("handoffs:\n  - {run: x, role: exit, kind: on, name: n}\n")
+
+        self.assertEqual(rules[-1].kind, "on")
+
     def test_the_error_names_the_rule_by_its_position(self):
         text = "handoffs:\n  - {run: x, role: exit, kind: k, name: n}\n  - {run: x}\n"
 
