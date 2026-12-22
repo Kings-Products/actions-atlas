@@ -21,9 +21,8 @@
   --md-code-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 
-/* The logo SVGs pick their colours from the colour scheme of the element that shows them. */
-.md-logo img,
-.md-typeset img.atlas-logo {
+/* The header icon picks its colours from the colour scheme of the element that shows it. */
+.md-logo img {
   color-scheme: inherit;
 }
 
