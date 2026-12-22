@@ -2643,6 +2643,166 @@ class CalledWorkflowInputTests(RepoCase):
         self.assertEqual([row.name for row in handoffs.exits], ["bin-${{ matrix.os }}"])
 
 
+class CalledWorkflowCallerTextTests(RepoCase):
+    """What the caller passes in `with:` is judged by the called workflow's steps as the caller's."""
+
+    def callee(self, step_with: str, default: str | None = None) -> str:
+        spec = "" if default is None else f"        default: '{default}'\n"
+        return (
+            "on:\n  workflow_call:\n    inputs:\n      v:\n        type: string\n"
+            + spec
+            + "jobs:\n  u:\n    runs-on: x\n    steps:\n"
+            + UPLOAD.format(name="dist")
+            + "  d:\n    runs-on: x\n    needs: u\n    steps:\n"
+            "      - uses: actions/download-artifact@v4\n        with:\n" + step_with
+        )
+
+    def read(self, callee: str, passed: str | None, **more: str):
+        given = "" if passed is None else f"    with:\n      v: '{passed}'\n"
+        caller = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/c.yml\n" + given
+        files = {
+            f".github/workflows/{n}.yml": t for n, t in {"c": callee, "w": caller, **more}.items()
+        }
+        return super().read(files, repository="o/r").workflows["w"].handoffs
+
+    def rows(self, handoffs):
+        return (
+            [(row.name, row.uncertain) for row in handoffs.exits],
+            [(row.name, row.uncertain) for row in handoffs.entries],
+        )
+
+    RUN = "          name: dist\n          github-token: t\n          run-id: ${{ inputs.v }}\n"
+
+    def test_a_run_id_of_this_run_passed_through_with_reads_this_runs_artifacts(self):
+        handoffs = self.read(self.callee(self.RUN), "${{ github.run_id }}")
+
+        self.assertEqual(self.rows(handoffs), ([], []))
+
+    def test_a_run_id_default_of_this_run_reads_this_runs_artifacts(self):
+        handoffs = self.read(self.callee(self.RUN, "${{ github.run_id }}"), None)
+
+        self.assertEqual(self.rows(handoffs), ([], []))
+
+    def test_a_repository_of_this_run_passed_through_with_reads_this_runs_artifacts(self):
+        step = "          name: dist\n          github-token: t\n          repository: ${{ inputs.v }}\n"
+
+        handoffs = self.read(self.callee(step), "${{ github.repository }}")
+
+        self.assertEqual(self.rows(handoffs), ([], []))
+
+    def test_the_run_that_triggered_this_one_passed_through_with_is_a_sure_entry(self):
+        handoffs = self.read(self.callee(self.RUN), "${{ github.event.workflow_run.id }}")
+
+        self.assertEqual(self.rows(handoffs), ([("dist", False)], [("dist", False)]))
+
+    def test_a_literal_pattern_passed_through_with_takes_what_it_names(self):
+        step = "          pattern: ${{ inputs.v }}\n"
+
+        handoffs = self.read(self.callee(step), "d*")
+
+        self.assertEqual(self.rows(handoffs), ([], []))
+
+    def test_a_pattern_with_an_expression_passed_through_with_stays_a_guess(self):
+        step = "          pattern: ${{ inputs.v }}\n"
+
+        handoffs = self.read(self.callee(step), "${{ github.sha }}*")
+
+        self.assertEqual(self.rows(handoffs), ([("dist", True)], []))
+
+    def test_a_run_id_passed_through_two_levels_of_calls_is_read_as_the_outermost_one(self):
+        middle = (
+            "on:\n  workflow_call:\n    inputs:\n      m:\n        type: string\njobs:\n  c:\n"
+            "    uses: ./.github/workflows/c.yml\n    with:\n      v: ${{ inputs.m }}\n"
+        )
+        caller = (
+            "on: push\njobs:\n  build:\n    uses: ./.github/workflows/m.yml\n"
+            "    with:\n      m: ${{ github.run_id }}\n"
+        )
+        files = {
+            ".github/workflows/c.yml": self.callee(self.RUN),
+            ".github/workflows/m.yml": middle,
+            ".github/workflows/w.yml": caller,
+        }
+
+        handoffs = RepoCase.read(self, files, repository="o/r").workflows["w"].handoffs
+
+        self.assertEqual(self.rows(handoffs), ([], []))
+
+    def test_an_input_of_the_middle_workflow_is_not_taken_for_the_same_name_in_the_inner_one(self):
+        inner = (
+            "on:\n  workflow_call:\n    inputs:\n      x:\n        type: string\n"
+            "      w:\n        type: string\njobs:\n  u:\n    runs-on: x\n    steps:\n"
+            + UPLOAD.format(name="${{ inputs.w }}")
+        )
+        middle = (
+            "on:\n  workflow_call:\n    inputs:\n      x:\n        type: string\njobs:\n  c:\n"
+            "    uses: ./.github/workflows/c.yml\n    with:\n      x: lit\n"
+            "      w: ${{ inputs.x }}\n"
+        )
+        files = {
+            ".github/workflows/c.yml": inner,
+            ".github/workflows/m.yml": middle,
+            ".github/workflows/w.yml": "on: push\njobs:\n  build:\n    uses: ./.github/workflows/m.yml\n"
+            "    with:\n      x: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [p]\n"
+            "  deploy:\n    needs: build\n    runs-on: x\n    steps:\n"
+            + DOWNLOAD.format(name="DOWN"),
+        }
+
+        def edges(down: str) -> list[bool]:
+            sources = {
+                **files,
+                ".github/workflows/w.yml": files[".github/workflows/w.yml"].replace("DOWN", down),
+            }
+            found = RepoCase.read(self, sources).workflows["w"].handoffs
+            return [edge.uncertain for edge in found.edges if edge.files]
+
+        self.assertEqual(edges("p"), [False])
+        self.assertEqual(edges("lit"), [])
+
+    def test_two_call_jobs_naming_the_same_own_expression_do_not_share_it(self):
+        def callee(step: str) -> str:
+            return (
+                "on: workflow_call\njobs:\n  v:\n    runs-on: x\n    steps:\n      - run: x\n"
+                "  s:\n    runs-on: x\n    needs: v\n    steps:\n" + step
+            )
+
+        name = "p-${{ needs.v.outputs.n }}"
+        files = {
+            ".github/workflows/up.yml": callee(UPLOAD.format(name=name)),
+            ".github/workflows/dn.yml": callee(DOWNLOAD.format(name=name)),
+            ".github/workflows/w.yml": "on: push\njobs:\n  a:\n    uses: ./.github/workflows/up.yml\n"
+            "  b:\n    needs: a\n    uses: ./.github/workflows/dn.yml\n",
+        }
+
+        handoffs = RepoCase.read(self, files).workflows["w"].handoffs
+
+        self.assertEqual(
+            [(e.files, e.uncertain) for e in handoffs.edges if e.files], [((name,), True)]
+        )
+
+    def test_the_names_of_entries_and_files_hold_no_mark(self):
+        callee = (
+            "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    strategy:\n      matrix:\n"
+            "        os: ${{ fromJson(inputs.l) }}\n    steps:\n"
+            "      - uses: actions/download-artifact@v4\n        with:\n"
+            "          name: in-${{ matrix.os }}\n          github-token: t\n          run-id: '1'\n"
+        )
+
+        handoffs = self.read(callee, None)
+
+        self.assertEqual([row.name for row in handoffs.entries], ["in-${{ matrix.os }}"])
+
+    def test_a_literal_mark_in_a_name_is_kept(self):
+        name = "a\u2063b"
+        callee = "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    steps:\n" + UPLOAD.format(
+            name=f"'{name}'"
+        )
+
+        handoffs = self.read(callee, None)
+
+        self.assertEqual([row.name for row in handoffs.exits], [name])
+
+
 class CalledWorkflowOpaqueTests(RepoCase):
     def handoffs(self, callee: str, caller: str):
         return (

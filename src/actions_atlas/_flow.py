@@ -409,7 +409,7 @@ class Flow:
         references = _REFERENCE.findall(text)
         if "[" in text or "hashfiles" in text or len(references) != len(_CONTEXT.findall(text)):
             return False
-        if OPAQUE in expression:
+        if expression.startswith(OPAQUE):
             return False
         for context, key in references:
             if context in ("vars", "needs", "inputs"):

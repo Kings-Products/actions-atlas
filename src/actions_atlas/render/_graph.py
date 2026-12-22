@@ -363,10 +363,16 @@ def _legend(
     return tuple(items)
 
 
+def _possible_edges(handoffs: Handoffs) -> int:
+    """How many edges that carry a file or a value rest on a guess."""
+    return sum(1 for edge in handoffs.edges if edge.uncertain and (edge.files or edge.values))
+
+
 def _possible_count(handoffs: Handoffs) -> int:
     """How many edges, entries and exits to draw rest on a guess."""
-    edges = sum(1 for edge in handoffs.edges if edge.uncertain and (edge.files or edge.values))
-    return edges + sum(1 for row in [*handoffs.entries, *handoffs.exits] if row.uncertain)
+    return _possible_edges(handoffs) + sum(
+        1 for row in [*handoffs.entries, *handoffs.exits] if row.uncertain
+    )
 
 
 @dataclass(frozen=True)
@@ -506,7 +512,7 @@ def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: s
                 len(exits),
                 sum(row.uncertain for row in entries),
                 sum(row.uncertain for row in exits),
-                sum(1 for e in handoffs.edges if e.uncertain and (e.files or e.values)),
+                _possible_edges(handoffs),
             ),
         ),
         geometry=geometry_css(),

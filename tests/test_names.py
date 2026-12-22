@@ -1,6 +1,13 @@
 import unittest
 
-from actions_atlas._names import MAX_MATRIX_NAMES, OPAQUE, Matrix, make_opaque, scope_names
+from actions_atlas._names import (
+    MAX_MATRIX_NAMES,
+    OPAQUE,
+    Matrix,
+    make_opaque,
+    readable,
+    scope_names,
+)
 from actions_atlas.model import Workflow
 from helpers import RepoCase
 
@@ -295,3 +302,31 @@ class MakeOpaqueTests(unittest.TestCase):
         once = make_opaque("${{ matrix.k }}")
 
         self.assertEqual(make_opaque(once), once)
+
+    def test_runner_strategy_and_the_job_and_action_of_the_run_are_marked(self):
+        for text in ("runner.os", "strategy.job-index", "github.job", "github.action_path"):
+            with self.subTest(text=text):
+                self.assertIn(OPAQUE, make_opaque("${{ " + text + " }}"))
+
+    def test_the_other_github_properties_are_left_alone(self):
+        for text in ("github.actor", "github.ref", "github.event.inputs.env"):
+            with self.subTest(text=text):
+                self.assertNotIn(OPAQUE, make_opaque("${{ " + text + " }}"))
+
+    def test_a_context_word_after_a_dot_or_a_hyphen_is_not_a_reference(self):
+        for text in ("inputs.env", "inputs.build-env", "vars.matrix", "inputs.job"):
+            with self.subTest(text=text):
+                self.assertNotIn(OPAQUE, make_opaque("${{ " + text + " }}"))
+
+
+class ReadableTests(unittest.TestCase):
+    def test_a_mark_after_an_expression_opening_is_removed(self):
+        self.assertEqual(
+            readable(make_opaque("a-${{ matrix.k }}-${{ env.N }}")),
+            "a-${{ matrix.k }}-${{ env.N }}",
+        )
+
+    def test_a_mark_anywhere_else_is_part_of_the_name(self):
+        name = f"a{OPAQUE}b"
+
+        self.assertEqual(readable(name), name)

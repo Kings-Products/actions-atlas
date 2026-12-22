@@ -23,6 +23,7 @@ _ENV_REFERENCE = re.compile(rf"\$\{{\{{\s*env{PROPERTY}\s*\}}\}}", re.I)
 MAX_MATRIX_NAMES = 64
 OPAQUE = "\u2063"
 """Invisible mark after `${{` on an expression of a called workflow that only it can read."""
+_MARKED = re.compile(r"\$\{\{\u2063")
 _UNMARKED = re.compile(r"\$\{\{(?!\u2063)(.*?)\}\}", re.DOTALL)
 _OWN_CONTEXT = re.compile(
     r"(?<![\w.-])(?:matrix|needs|steps|env|strategy|job|runner)\b|github\.(?:job|action)", re.I
@@ -80,6 +81,11 @@ def scope_names(workflow: Workflow, job_id: str, name: str) -> list[str]:
         return env.get(property_name(found, 1), found.group(0))
 
     return [_ENV_REFERENCE.sub(fill, text) for text in names]
+
+
+def readable(name: str) -> str:
+    """Remove the marks `make_opaque` put after `${{`; a mark anywhere else is part of the name."""
+    return _MARKED.sub("${{", name)
 
 
 def make_opaque(name: str) -> str:

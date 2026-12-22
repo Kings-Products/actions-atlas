@@ -2,6 +2,7 @@ import unittest
 
 from actions_atlas.model import Edge, Handoff, HandoffKind, Handoffs
 from actions_atlas.render._graph import (
+    _possible_edges,
     column_depths,
     existing_needs,
     job_width,
@@ -96,6 +97,18 @@ class ShownHandoffsTests(unittest.TestCase):
         self.assertEqual((shown.edges, shown.entries), ([edge], [entry]))
 
 
+class PossibleEdgesTests(unittest.TestCase):
+    def test_an_uncertain_edge_that_carries_nothing_is_not_counted(self):
+        handoffs = Handoffs([Edge("a", "b", (), (), True), Edge("a", "c", ("x",), (), True)])
+
+        self.assertEqual(_possible_edges(handoffs), 1)
+
+    def test_a_value_alone_makes_an_uncertain_edge_count(self):
+        handoffs = Handoffs([Edge("a", "b", (), ("v",), True), Edge("a", "c", ("x",), ())])
+
+        self.assertEqual(_possible_edges(handoffs), 1)
+
+
 class PossibleHandoffPageTests(SiteCase):
     UPLOAD = "{uses: actions/upload-artifact@v4, with: {name: '%s', path: o}}"
     DOWNLOAD = "{uses: actions/download-artifact@v4, with: {name: '%s'}}"
@@ -181,6 +194,53 @@ class PossibleHandoffPageTests(SiteCase):
         html = (site / "workflows/w.html").read_text(encoding="utf-8")
 
         self.assertIn('"uncertain": true', html)
+
+    def mixed(self):
+        token = "github-token: t"
+        up = lambda name: self.UPLOAD % name  # noqa: E731
+        return self.graph(
+            f"  a: {{runs-on: ubuntu-latest, steps: [{up('dist')}, {up('${{ matrix.t }}')}]}}\n"
+            f"  b: {{runs-on: ubuntu-latest, steps: [{up('p')}]}}\n"
+            f"  c: {{runs-on: ubuntu-latest, needs: b, steps: [{self.DOWNLOAD % 'p'}]}}\n"
+            f"  d: {{runs-on: ubuntu-latest, steps: [{up('x-${{ steps.s.outputs.v }}')}]}}\n"
+            f"  e: {{runs-on: ubuntu-latest, needs: d, steps: [{self.DOWNLOAD % 'x-${{ github.sha }}'}]}}\n"
+            "  f: {runs-on: ubuntu-latest, steps: [{uses: actions/download-artifact@v4, "
+            f"with: {{name: out, run-id: 123, {token}}}}}]}}\n"
+            "  g: {runs-on: ubuntu-latest, steps: [{uses: actions/download-artifact@v4, "
+            f"with: {{name: any, run-id: '${{{{ steps.s.outputs.id }}}}', {token}}}}}]}}\n"
+        )
+
+    def test_the_caption_counts_the_sure_and_the_possible_ones_apart(self):
+        text = self.mixed().find("p", cls="graph-caption")[0].text
+
+        self.assertIn("1 file from outside the run,", text)
+        self.assertIn("1 file that may come from outside the run", text)
+        self.assertIn("1 leaving the workflow", text)
+        self.assertIn("1 that may be kept in the run", text)
+        self.assertIn("1 hand-over that may not happen", text)
+
+    def test_only_the_guessed_rows_are_marked_in_the_job_cards(self):
+        items = [
+            " ".join(e.text.split())
+            for e in self.mixed().find("li")
+            if "·" in e.text or "to " in e.text or "from " in e.text
+        ]
+
+        marked = {text.removesuffix(" possible") for text in items if text.endswith("possible")}
+        plain = {text for text in items if not text.endswith("possible")}
+
+        self.assertEqual(
+            marked,
+            {
+                "out · may be kept in the run",
+                "to e",
+                "may come from outside · Run artifact",
+                "from d",
+            },
+        )
+        self.assertEqual(
+            plain, {"out · kept in the run", "to c", "from outside · Run artifact", "from b"}
+        )
 
 
 class GraphPageTests(SiteCase):
