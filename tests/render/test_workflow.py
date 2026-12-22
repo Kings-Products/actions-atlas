@@ -50,6 +50,15 @@ class WorkflowPageTests(SiteCase):
 
         self.assertIn("Graph", read_page(site, "workflows/callable.html").section_titles())
 
+    def test_a_workflow_with_one_job_does_not_name_two_sections_almost_the_same(self):
+        yaml = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: x\n"
+        site = self.build({".github/workflows/one.yml": yaml})
+
+        titles = read_page(site, "workflows/one.html").section_titles()
+
+        self.assertIn("Graph", titles)
+        self.assertNotIn("Job", titles)
+
     def test_a_dependency_cycle_still_renders_every_job(self):
         site = self.build({".github/workflows/cycle.yml": CYCLE})
 

@@ -156,13 +156,15 @@ class PossibleHandoffPageTests(SiteCase):
     def test_the_caption_counts_the_possible_exit_apart(self):
         page = self.unmatched()
 
-        self.assertIn("1 that may be kept in the run", page.find("p", cls="graph-caption")[0].text)
+        self.assertIn(
+            "1 file that may be kept in the run", page.find("p", cls="graph-caption")[0].text
+        )
 
     def test_a_certain_exit_has_no_mark_and_no_legend_item(self):
         page = self.certain()
 
         self.assertNotIn("possible", page.text())
-        self.assertIn("1 leaving the workflow", page.find("p", cls="graph-caption")[0].text)
+        self.assertIn("1 file leaving the workflow", page.find("p", cls="graph-caption")[0].text)
 
     def test_an_exit_an_uncertain_edge_carries_is_not_drawn_as_an_exit(self):
         page = self.matched()
@@ -215,8 +217,8 @@ class PossibleHandoffPageTests(SiteCase):
 
         self.assertIn("1 file from outside the run,", text)
         self.assertIn("1 file that may come from outside the run", text)
-        self.assertIn("1 leaving the workflow", text)
-        self.assertIn("1 that may be kept in the run", text)
+        self.assertIn("1 file leaving the workflow", text)
+        self.assertIn("1 file that may be kept in the run", text)
         self.assertIn("1 hand-over that may not happen", text)
 
     def test_only_the_guessed_rows_are_marked_in_the_job_cards(self):
@@ -423,7 +425,7 @@ class GraphPageTests(SiteCase):
         page = self.graph(self.INDIRECT)
 
         self.assertIn("passed on past a job in between", page.text())
-        self.assertIn("1 hand-over that skip a job in between", page.text())
+        self.assertIn("1 hand-over past a job in between", page.text())
 
     def test_a_handoff_past_a_job_in_between_adds_a_lane_above_the_cards(self):
         site = self.build({".github/workflows/w.yml": self.INDIRECT})
