@@ -42,7 +42,7 @@ actions-atlas inspect <repo> [-o model.json] [--repository owner/name] [--config
 |---|---|
 | `-o`, `--output` | Write the JSON to a file instead of stdout |
 | `--repository` | `owner/name` of the repository, in GitHub's shape: an owner starting with a letter or digit, a repository other than `.` and `..` (exit code 2 for any other form); default is the `origin` remote of the folder, when the folder is the root of its git repository |
-| `--config` | Handoff rules file; default is `actions-atlas.yml` or `.actions-atlas.yml` at the repo root |
+| `--config` | Config file, with handoff rules and the `exclude` list; default is `actions-atlas.yml` or `.actions-atlas.yml` at the repo root |
 
 Exit code 2 means a usage error (not a folder, invalid config, malformed `--repository`); exit code 1
 means the output could not be written (a missing folder for `-o`, a closed pipe). A file that cannot be
@@ -111,7 +111,8 @@ Notes:
   job's `needs` chain, or it is the same job and the download step comes later. Jobs that run in
   parallel hand nothing to each other, so the upload stays an exit.
 - A `download-artifact` step that reads another run (it gets a `github-token` and a `run-id` other
-  than `${{ github.run_id }}`, or a `repository` other than this one or `${{ github.repository }}`)
+  than `${{ github.run_id }}`, or a `repository` other than this one or `${{ github.repository }}`;
+  a literal `run-id` or `${{ github.event.workflow_run.id }}` is another run even in this repository)
   takes none of this run's artifacts and makes no edge. It is an `entry` of kind `run-artifact`, named
   by its `name`, else its `pattern`, else its `artifact-ids`, else `*`. The action reads `run-id` and
   `repository` only together with a `github-token`, so without one the step reads this run. The entry
@@ -127,14 +128,23 @@ Notes:
   expression is an `exit` only when no download in the workflow can take it. A name that is only
   expressions is the exception: it matches a download `name` only when that is the same expression,
   and otherwise only a `pattern` or a download with no name. A download `name` that is exactly
-  `${{ needs.<job>.outputs.<x> }}` is first read as the text that job output holds, so a job that
-  publishes the name of its artifact as an output is matched by writing the same expression.
+  `${{ needs.<job>.outputs.<x> }}` is first read as the text that job output holds (in the called
+  workflow's own jobs when it is written there), on the upload side too, so a job that publishes the name
+  of its artifact as an output is matched by writing the same expression on both sides. The same
+  expression on both sides is one artifact. `${{ matrix.<x> }}` in an upload name takes each literal
+  value of `x` in the job's `strategy.matrix`, `include` too.
+- Rare patterns are left as a guess, not traced further. A download named by an output of a job that
+  calls a workflow or sets the output from a local action reads that job's uploads, flagged
+  `uncertain`. An upload still named only by an expression (an unknown matrix) is offered, flagged
+  `uncertain`, only to a download with a plain name or pattern that matches no other upload it can
+  follow; a download with a better match never gets it.
 - `uncertain` is `true` (and absent otherwise) on an edge when a file was matched only because an
-  expression in a name stands for any text, on a `run-artifact` exit whose name holds an expression,
-  and on an entry from another run that is only known at run time: each rests on a guess about a value
+  expression in a name stands for any text or an output could not be followed, on a `run-artifact` exit
+  whose name holds an expression or that an uncertain match takes (such an exit stays, so the guess
+  never hides it), and on an entry from another run that is only known at run time: each rests on a guess about a value
   known only when the workflow runs.
 - An `exit` is a file leaving the run: an uploaded artifact no job downloads (`run-artifact`) or a step
-  matched by a rule. An `entry` is a file brought into the run by a rule. `via` is the local action a
+  matched by a rule. An `entry` is a file brought into the run by a rule, or by a download of another run. `via` is the local action a
   rule names (`action:` rules, whether the step is in a job or inside another action), else `step` for
   a step written in the job, else the local composite action that holds the step; `workflow <key>` for a
   called local workflow. Uploads inside local composite actions and called workflows are attributed to
@@ -165,12 +175,14 @@ handoffs:
 
 A rule names a local action by its key, by its short name (the folder below a top-level `actions/` or
 `.github/actions/`) or by its folder path, so it keeps matching when a same-named sibling turns every
-key into a full path. A name that matches two actions (`publish` when both `actions/publish` and
+key into a full path. A key or a folder path wins over a short name, so a root `publish/` and an
+`actions/publish/` are each named by their own path. A rule that names an action whose file could not be
+read is ignored: that file is already in `skipped`. A name that matches two actions (`publish` when both `actions/publish` and
 `.github/actions/publish` exist) or none is a usage error that lists the candidates; spell the folder
 path to pick one.
 
 Each rule sets exactly one of `action`, `uses`, `run`, plus `role`, `kind` and `name`; `uses` has no
-`@ref`, and every field is text. A misspelt top-level key (the only one is `handoffs`), an unknown rule
+`@ref`, and every field is text. A misspelt top-level key (they are `handoffs` and `exclude`), an unknown rule
 field, a value of the wrong type or a file that is not valid UTF-8 is a usage error (exit code 2).
 
 ### Excluded folders
@@ -182,7 +194,8 @@ exclude:          # replaces the default list: node_modules, __tests__, fixtures
 ```
 
 Each entry is a folder name, which is skipped at any depth, or a path from the repository root
-(`examples/legacy`), which is skipped only there. An empty list excludes nothing, `.git` is always left
+(`examples/legacy`), which is skipped only there. A single name written `./examples` or `examples/`
+is also a path from the root, so only the top-level `examples` is skipped. An empty list excludes nothing, `.git` is always left
 out, and an entry that is empty, absolute or holds `.` or `..` is a usage error. Only the search for
 `action.yml` files uses the list; the workflows folder is always read.
 

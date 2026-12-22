@@ -52,7 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="own repository, to recognise its references (default: origin remote)",
     )
     inspect.add_argument(
-        "--config", type=Path, help="handoff rules file (default: actions-atlas.yml in the repo)"
+        "--config",
+        type=Path,
+        help="config file with handoff rules and exclude (default: actions-atlas.yml in the repo)",
     )
     return parser
 
