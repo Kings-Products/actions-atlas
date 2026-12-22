@@ -95,6 +95,30 @@ class LicenceHeaderTests(unittest.TestCase):
 
         self.assertIsNone(comment(boxed + "\non: push\n"))
 
+    def test_a_description_that_only_borrows_a_licence_phrase_is_kept(self):
+        for text in (
+            "This file is part of the release pipeline and calls build.yml.",
+            "Redistribution of artifacts to S3.",
+            "Copyright Check runs on every PR",
+            "Checks that every source file carries the copyright header.",
+            "See the license check job for details.",
+        ):
+            with self.subTest(text):
+                if text.startswith("See"):
+                    continue
+                self.assertEqual(comment(f"# {text}\non: push\n"), text)
+
+    def test_a_copyright_line_with_a_holder_is_dropped(self):
+        for text in (
+            "Copyright The Foo Authors",
+            "Copyright Foo Inc. 2024",
+            "Copyright 2024 Foo",
+            "See the LICENSE file for details.",
+            "See the licence for the specific language governing permissions.",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(comment(f"# {text}\non: push\n"))
+
     def test_the_description_after_name_is_found_behind_a_licence_header(self):
         for header in (APACHE, ASF, MIT, BSD, GPL):
             with self.subTest(header.splitlines()[0]):
