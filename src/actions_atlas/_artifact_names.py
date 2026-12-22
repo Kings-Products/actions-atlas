@@ -31,8 +31,8 @@ def has_expression(name: str) -> bool:
 
 def names_match(upload: str, download_name: str) -> bool:
     """Tell whether an uploaded name and the `name` of a download can be the same artifact."""
-    if _only_expressions(upload) or _only_expressions(download_name):
-        return _spelling(upload) == _spelling(download_name)
+    if only_expressions(upload) or only_expressions(download_name):
+        return same_expressions(upload, download_name)
     return _overlap(_name_tokens(upload), _name_tokens(download_name))
 
 
@@ -47,9 +47,14 @@ def pattern_matches(upload: str, pattern: str) -> bool:
     return _overlap(_name_tokens(upload), _pattern_tokens(pattern))
 
 
-def _only_expressions(name: str) -> bool:
+def only_expressions(name: str) -> bool:
     """Tell whether a name holds expressions and no other text."""
     return has_expression(name) and not _EXPRESSION.sub("", name).strip()
+
+
+def same_expressions(first: str, second: str) -> bool:
+    """Tell whether two names are the same text once the space in expressions and the case go."""
+    return _spelling(first) == _spelling(second)
 
 
 def _spelling(name: str) -> str:

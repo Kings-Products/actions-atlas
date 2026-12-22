@@ -5,17 +5,27 @@ downloading job waits for (through `needs`, directly or not), or it is the same 
 comes later.
 """
 
+import itertools
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Any
 
-from ._artifact_names import has_expression, names_match, pattern_matches
+from ._artifact_names import (
+    has_expression,
+    names_match,
+    only_expressions,
+    pattern_matches,
+    same_expressions,
+)
 from .model import Edge, Handoff, HandoffKind, Workflow, YamlMapping
 
 # Names inside `${{ }}` are case-insensitive, like the properties of every context.
 PROPERTY = r"(?:\.([\w-]+)|\[\s*['\"]([\w-]+)['\"]\s*\])"
 NEEDS_OUTPUT = re.compile(rf"\$\{{\{{\s*needs{PROPERTY}\.outputs{PROPERTY}\s*\}}\}}", re.I)
+_MATRIX = re.compile(rf"\$\{{\{{\s*matrix{PROPERTY}\s*\}}\}}", re.I)
+_MAX_MATRIX_NAMES = 64
 _STEP_ARTIFACT_ID = re.compile(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.artifact-id\s*\}\}", re.I)
 
 
@@ -99,7 +109,13 @@ class Scan:
             self.files.pop(item, None)
         self.files.setdefault(item)
 
-    def take_files(self, other: "Scan", kinds: tuple[type, ...], same_workflow: bool) -> None:
+    def take_files(
+        self,
+        other: "Scan",
+        kinds: tuple[type, ...],
+        same_workflow: bool,
+        rename: Callable[[str], str] = str,
+    ) -> None:
         """Add the uploads, the downloads or both of a nested scan, in its order.
 
         Args:
@@ -108,12 +124,18 @@ class Scan:
             same_workflow: Whether the nested scan is a local action, whose `needs` references are
                 those of this workflow. A called workflow has jobs of its own, so its downloads by
                 output stay with it.
+            rename: Spells the names of the files taken; a called workflow resolves the `needs`
+                of its own jobs here, before they could be read as those of the caller.
         """
         for item in other.files:
             if not isinstance(item, kinds):
                 continue
             if isinstance(item, Download) and item.outputs and not same_workflow:
                 continue
+            if isinstance(item, Upload):
+                item = Upload(rename(item.name))
+            elif item.name is not None:
+                item = replace(item, name=rename(item.name))
             self.add_file(item)
 
     def take_rows(self, exits: list[Handoff], entries: list[Handoff], via: str | None) -> None:
@@ -129,6 +151,14 @@ class Scan:
                     kept.append(moved)
 
 
+class Match(Enum):
+    """How sure it is that a download takes an upload."""
+
+    NONE = "no"
+    UNCERTAIN = "an expression stands for any text"
+    CERTAIN = "yes"
+
+
 class Flow:
     """The edges, exits and entries of one workflow, from the scans of its jobs.
 
@@ -141,6 +171,7 @@ class Flow:
         self._scans = scans
         self._before = {job_id: _ancestors(workflow, job_id) for job_id in workflow.jobs}
         self._traced = _traced_outputs(workflow, scans)
+        self._orphans: set[tuple[str, Download]] | None = None
 
     def edges(self) -> list[Edge]:
         """Link each job to the jobs it waits for when it takes their artifacts or reads outputs.
@@ -161,12 +192,22 @@ class Flow:
         return edges
 
     def exits(self) -> list[Handoff]:
-        """Return what leaves the run: the rows of the jobs, without the artifacts a job takes."""
+        """Return what leaves the run: the rows of the jobs, minus the artifacts a job takes.
+
+        An artifact only an uncertain match takes stays, flagged `uncertain`.
+        """
         found: dict[Handoff, None] = {}
         for scan in self._scans.values():
             for row in scan.exits:
-                if row.kind != HandoffKind.RUN_ARTIFACT or not self._is_taken(row.job, row.name):
+                taken = (
+                    self._taken(row.job, row.name)
+                    if row.kind == HandoffKind.RUN_ARTIFACT
+                    else Match.NONE
+                )
+                if taken is Match.NONE:
                     found.setdefault(row)
+                elif taken is Match.UNCERTAIN:
+                    found.setdefault(replace(row, uncertain=True))
         return list(found)
 
     def entries(self) -> list[Handoff]:
@@ -178,17 +219,38 @@ class Flow:
         files = []
         guessed = False
         for name in dict.fromkeys(self._scans[producer].uploads):
-            takers = self._takers(producer, name, consumer)
-            if takers:
+            takes = self._takes(producer, name, consumer)
+            if takes:
                 files.append(name)
-                guessed = guessed or all(_is_guess(name, taker) for taker in takers)
+                guessed = guessed or Match.CERTAIN not in takes
         return sorted(files), guessed
 
-    def _is_taken(self, producer: str, name: str) -> bool:
-        """Tell whether any download of the workflow can take the artifact a job uploads."""
-        return any(self._takers(producer, name, consumer) for consumer in self._scans)
+    def _taken(self, producer: str, name: str) -> Match:
+        """Tell how surely any download of the workflow takes the artifact a job uploads."""
+        found = {
+            match for consumer in self._scans for match in self._takes(producer, name, consumer)
+        }
+        if Match.CERTAIN in found:
+            return Match.CERTAIN
+        return Match.UNCERTAIN if found else Match.NONE
 
-    def _takers(self, producer: str, name: str, consumer: str) -> list[Download]:
+    def _takes(self, producer: str, name: str, consumer: str) -> list[Match]:
+        """Return how surely each download of `consumer` takes the artifact, when it can at all.
+
+        A download that takes nothing anywhere, and whose name is plain text, is also given the
+        uploads named only by an expression: they may well be it. That is the last resort, so a
+        download that has a better match never gets one.
+        """
+        takes = []
+        for download in self._runnable(producer, name, consumer):
+            match = self._match(download, producer, name)
+            if match is Match.NONE and self._is_orphan(consumer, download):
+                match = self._last_resort(download, producer, name)
+            if match is not Match.NONE:
+                takes.append(match)
+        return takes
+
+    def _runnable(self, producer: str, name: str, consumer: str) -> list[Download]:
         """Return the downloads of `consumer` that can run after `producer` uploads `name`."""
         files = list(self._scans[consumer].files)
         if consumer == producer:
@@ -196,47 +258,145 @@ class Flow:
             files = files[files.index(upload) + 1 :] if upload in files else []
         elif producer not in self._before[consumer]:
             return []
-        return [
-            item
-            for item in files
-            if isinstance(item, Download) and self._takes(item, producer, name)
-        ]
+        return [item for item in files if isinstance(item, Download)]
 
-    def _takes(self, download: Download, producer: str, name: str) -> bool:
-        """Tell whether a download can take the artifact `name` uploaded by job `producer`."""
-        if download.outputs is not None:
-            return any(self._traced.get(ref) == (producer, name) for ref in download.outputs)
-        if download.name is not None:
-            return names_match(name, self._through_output(download.name))
-        return download.pattern is None or pattern_matches(name, download.pattern)
+    def _is_orphan(self, consumer: str, download: Download) -> bool:
+        """Tell whether a download matches no upload it can follow, even an uncertain one."""
+        if self._orphans is None:
+            self._orphans = {
+                (consumer, download)
+                for consumer, scan in self._scans.items()
+                for download in scan.downloads
+                if not self._has_match(consumer, download)
+            }
+        return (consumer, download) in self._orphans
 
-    def _through_output(self, name: str) -> str:
-        """Replace a name that is `${{ needs.<job>.outputs.<x> }}` by what that job output holds.
-
-        A job that publishes the name of its artifact as an output usually writes the same
-        expression in both places, which is the only way to tell two such names apart.
-        """
-        found = NEEDS_OUTPUT.fullmatch(name.strip())
-        if not found:
-            return name
-        wanted = (property_name(found, 1), property_name(found, 3))
-        for job_id, job in self._workflow.jobs.items():
-            outputs = job.get("outputs")
-            for output, text in (outputs if isinstance(outputs, dict) else {}).items():
-                if (job_id.lower(), str(output).lower()) == wanted and isinstance(text, str):
-                    return text.strip() or name
-        return name
-
-
-def _is_guess(name: str, download: Download) -> bool:
-    """Tell whether a download took an artifact only because an expression stands for any text."""
-    if download.outputs is not None:
+    def _has_match(self, consumer: str, download: Download) -> bool:
+        """Tell whether some upload the download can follow matches it, without the last resort."""
+        for producer in (*self._before[consumer], consumer):
+            for name in dict.fromkeys(self._scans[producer].uploads):
+                if (
+                    download in self._runnable(producer, name, consumer)
+                    and self._match(download, producer, name) is not Match.NONE
+                ):
+                    return True
         return False
-    if download.name is not None:
-        return has_expression(name) or has_expression(download.name)
-    return download.pattern is not None and (
-        has_expression(name) or has_expression(download.pattern)
-    )
+
+    def _last_resort(self, download: Download, producer: str, name: str) -> Match:
+        """Return UNCERTAIN when a plain-named download meets an upload that is only expressions."""
+        wanted = download.name if download.name is not None else download.pattern
+        if download.outputs is not None or wanted is None or has_expression(wanted):
+            return Match.NONE
+        opaque = any(only_expressions(text) for text in self._upload_names(producer, name))
+        return Match.UNCERTAIN if opaque else Match.NONE
+
+    def _match(self, download: Download, producer: str, name: str) -> Match:
+        """Tell how surely a download takes the artifact `name` uploaded by job `producer`."""
+        if download.outputs is not None:
+            traced = any(self._traced.get(ref) == (producer, name) for ref in download.outputs)
+            return Match.CERTAIN if traced else Match.NONE
+        best = Match.NONE
+        for upload in self._upload_names(producer, name):
+            if download.name is not None:
+                found = self._name_match(upload, download.name, producer)
+            elif download.pattern is None:
+                found = Match.CERTAIN
+            elif pattern_matches(upload, download.pattern):
+                plain = not (has_expression(upload) or has_expression(download.pattern))
+                everything = not download.pattern.strip("*")
+                found = Match.CERTAIN if plain or everything else Match.UNCERTAIN
+            else:
+                found = Match.NONE
+            if found is Match.CERTAIN:
+                return found
+            if found is Match.UNCERTAIN:
+                best = found
+        return best
+
+    def _name_match(self, upload: str, download: str, producer: str) -> Match:
+        """Compare an uploaded name with the `name` of a download, following job outputs.
+
+        The same expression on both sides is the same artifact, whatever it holds. A name that is
+        an output of the uploading job but cannot be followed, as when the job calls a workflow or
+        a local action that sets it, may be that upload: an uncertain match.
+        """
+        if has_expression(upload) and same_expressions(upload, download):
+            return Match.CERTAIN
+        known = (through_output(self._workflow, upload), through_output(self._workflow, download))
+        if has_expression(known[0]) and same_expressions(*known):
+            return Match.CERTAIN
+        if names_match(*known):
+            plain = not (has_expression(known[0]) or has_expression(known[1]))
+            return Match.CERTAIN if plain else Match.UNCERTAIN
+        if self._is_unfollowed_output(download, known[1], producer):
+            return Match.UNCERTAIN
+        return Match.NONE
+
+    def _is_unfollowed_output(self, name: str, followed: str, producer: str) -> bool:
+        """Tell whether `name` is an output of `producer` whose value could not be read."""
+        found = NEEDS_OUTPUT.fullmatch(name.strip())
+        return (
+            bool(found) and property_name(found, 1) == producer.lower() and has_expression(followed)
+        )
+
+    def _upload_names(self, producer: str, name: str) -> list[str]:
+        """Return the names an upload can have: `${{ matrix.x }}` takes every literal value of x."""
+        keys = {property_name(found, 1) for found in _MATRIX.finditer(name)}
+        values = _matrix_values(self._workflow.jobs[producer])
+        if not keys or not keys <= values.keys():
+            return [name]
+        ordered = sorted(keys)
+        combos = list(itertools.product(*(values[key] for key in ordered)))
+        if len(combos) > _MAX_MATRIX_NAMES:
+            return [name]
+        return [_fill_matrix(name, dict(zip(ordered, row, strict=True))) for row in combos]
+
+
+def _fill_matrix(name: str, row: Mapping[str, str]) -> str:
+    """Replace each `${{ matrix.x }}` of a name by the value the row gives x."""
+    return _MATRIX.sub(lambda found: row[property_name(found, 1)], name)
+
+
+def through_output(workflow: Workflow, name: str) -> str:
+    """Replace a name that is `${{ needs.<job>.outputs.<x> }}` by what that job output holds.
+
+    A job that publishes the name of its artifact as an output usually writes the same expression
+    in both places, which is the only way to tell two such names apart. A name that cannot be
+    followed is returned as written.
+    """
+    found = NEEDS_OUTPUT.fullmatch(name.strip())
+    if not found:
+        return name
+    wanted = (property_name(found, 1), property_name(found, 3))
+    for job_id, job in workflow.jobs.items():
+        outputs = job.get("outputs")
+        for output, text in (outputs if isinstance(outputs, dict) else {}).items():
+            if (job_id.lower(), str(output).lower()) == wanted and isinstance(text, str):
+                return text.strip() or name
+    return name
+
+
+def _matrix_values(job: YamlMapping) -> dict[str, list[str]]:
+    """Return the literal values of each key of the job's matrix, lower-cased, `include` too."""
+    strategy = job.get("strategy")
+    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+    values: dict[str, list[str]] = {}
+    if not isinstance(matrix, dict):
+        return values
+    extra = matrix.get("include")
+    rows = [{key: item} for key, item in matrix.items() if isinstance(item, list)]
+    rows += [row for row in extra if isinstance(row, dict)] if isinstance(extra, list) else []
+    for row in rows:
+        for key, item in row.items():
+            if str(key).lower() in ("include", "exclude"):
+                continue
+            for each in item if isinstance(item, list) else [item]:
+                if isinstance(each, str | int | float | bool) or each is None:
+                    text = to_str(each)
+                    known = values.setdefault(str(key).lower(), [])
+                    if text not in known:
+                        known.append(text)
+    return values
 
 
 def _traced_outputs(

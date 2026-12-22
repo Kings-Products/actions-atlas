@@ -13,10 +13,21 @@ artifacts and is an entry instead.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 from ._artifact_names import has_expression
-from ._flow import NEEDS_OUTPUT, PROPERTY, Download, Flow, Scan, Upload, property_name, to_str
+from ._flow import (
+    NEEDS_OUTPUT,
+    PROPERTY,
+    Download,
+    Flow,
+    Scan,
+    Upload,
+    property_name,
+    through_output,
+    to_str,
+)
 from ._references import Reference, Resolver
 from ._rules import Rule
 from .model import (
@@ -42,7 +53,17 @@ STEP = "step"
 _INPUT_EXPRESSION = re.compile(rf"\$\{{\{{\s*inputs{PROPERTY}\s*\}}\}}", re.I)
 _STEP_ARTIFACT_ID = re.compile(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.artifact-id\s*\}\}", re.I)
 _THIS_RUN = re.compile(r"\$\{\{\s*github\.run_id\s*\}\}", re.I)
+_TRIGGERING_RUN = re.compile(r"\$\{\{\s*github\.event\.workflow_run\.id\s*\}\}", re.I)
 _THIS_REPOSITORY = re.compile(r"\$\{\{\s*github\.repository\s*\}\}", re.I)
+
+
+class Source(Enum):
+    """Which run a download reads."""
+
+    THIS_RUN = "this run"
+    OTHER_RUN = "another run or repository"
+    UNKNOWN = "decided at run time"
+
 
 Context = Mapping[str, str] | None
 """Values of the inputs in scope, by lower-case name; None at the top level of a workflow."""
@@ -154,7 +175,7 @@ class Engine:
         # unless it waits for it, and the flow of the called workflow has already settled that.
         for kind in (Download, Upload):
             for nested in inner.values():
-                scan.take_files(nested, (kind,), same_workflow=False)
+                scan.take_files(nested, (kind,), False, lambda name: through_output(called, name))
         flow = Flow(called, inner)
         scan.take_rows(flow.exits(), flow.entries(), f"workflow {target.key}")
 
@@ -198,27 +219,35 @@ class Engine:
             name = _given(step, "name", context) or DEFAULT_MERGED_NAME
             _record_upload(step, name, where, scan)
         elif step.external == DOWNLOAD_ARTIFACT:
-            if self._reads_another_run(step, context):
-                scan.entries.append(_foreign_entry(step, context, where, scan.job))
-            else:
+            source = self._download_source(step, context)
+            if source is Source.THIS_RUN:
                 scan.add_file(_download(step, context))
+            else:
+                scan.entries.append(
+                    _foreign_entry(step, context, where, scan.job, source is Source.UNKNOWN)
+                )
 
-    def _reads_another_run(self, step: _Step, context: Context) -> bool:
-        """Tell whether a download takes artifacts from another run or repository.
+    def _download_source(self, step: _Step, context: Context) -> Source:
+        """Tell which run a download reads: this one, another one, or one only known at run time.
 
         The action reads `run-id` and `repository` only when it gets a `github-token`; without one
-        it takes the current run's artifacts whatever they say.
+        it takes the current run's artifacts whatever they say. A literal run id, the run that
+        triggered this one, or a literal other repository is certainly elsewhere; any other
+        expression may well be this run.
         """
         if not _given(step, "github-token", context):
-            return False
+            return Source.THIS_RUN
         run_id = _given(step, "run-id", context) or ""
         repository = _given(step, "repository", context) or ""
-        other_run = bool(run_id) and not _THIS_RUN.fullmatch(run_id)
         own = self._repository is not None and repository.lower() == self._repository.lower()
-        other_repository = (
-            bool(repository) and not _THIS_REPOSITORY.fullmatch(repository) and not own
+        if repository and not has_expression(repository) and not own:
+            return Source.OTHER_RUN
+        if run_id and (not has_expression(run_id) or _TRIGGERING_RUN.fullmatch(run_id)):
+            return Source.OTHER_RUN
+        unknown = (run_id and not _THIS_RUN.fullmatch(run_id)) or (
+            repository and not own and not _THIS_REPOSITORY.fullmatch(repository)
         )
-        return other_run or other_repository
+        return Source.UNKNOWN if unknown else Source.THIS_RUN
 
     def _record_rule_matches(self, step: _Step, context: Context, where: str, scan: Scan) -> None:
         """Add a row for each rule the step matches."""
@@ -330,12 +359,8 @@ def _traced_ids(ids: str) -> tuple[tuple[str, str], ...]:
     return tuple(pairs)
 
 
-def _foreign_entry(step: _Step, context: Context, where: str, job: str) -> Handoff:
-    """Return the entry for a download that brings in artifacts of another run.
-
-    It is a guess when the run is only known at run time: an expression such as a step output may
-    well be the current run. A literal run id, or a literal other repository, is certain.
-    """
+def _foreign_entry(step: _Step, context: Context, where: str, job: str, uncertain: bool) -> Handoff:
+    """Return the entry for a download that brings in artifacts of another run."""
     label = next(
         (
             text
@@ -345,16 +370,13 @@ def _foreign_entry(step: _Step, context: Context, where: str, job: str) -> Hando
         ANY_ARTIFACT,
     )
     condition = step.body.get("if")
-    repository = _given(step, "repository", context) or ""
-    elsewhere = bool(repository) and not has_expression(repository)
-    run_id = _given(step, "run-id", context) or ""
     return Handoff(
         job,
         HandoffKind.RUN_ARTIFACT,
         label,
         where,
         None if condition is None else to_str(condition),
-        uncertain=not elsewhere and (has_expression(run_id) or has_expression(repository)),
+        uncertain=uncertain,
     )
 
 

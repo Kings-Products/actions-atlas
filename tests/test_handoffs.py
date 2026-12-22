@@ -250,7 +250,9 @@ class ExpressionNameTests(RepoCase):
             w.handoffs.edges, [Edge("build", "deploy", ("bin-${{ matrix.os }}",), (), True)]
         )
 
-    def test_an_upload_name_with_an_expression_that_a_download_can_match_is_no_exit(self):
+    def test_an_upload_name_with_an_expression_that_a_download_can_match_stays_an_uncertain_exit(
+        self,
+    ):
         w = self.workflow(
             wf(
                 job("build", UPLOAD.format(name="bin-${{ matrix.os }}")),
@@ -258,7 +260,10 @@ class ExpressionNameTests(RepoCase):
             )
         )
 
-        self.assertEqual(w.handoffs.exits, [])
+        self.assertEqual(
+            [(row.name, row.uncertain) for row in w.handoffs.exits],
+            [("bin-${{ matrix.os }}", True)],
+        )
 
     def test_an_upload_name_with_an_expression_that_no_download_matches_is_an_exit(self):
         w = self.workflow(
@@ -310,7 +315,7 @@ class ExpressionNameTests(RepoCase):
             )
         )
 
-        self.assertEqual(w.handoffs.exits, [])
+        self.assertEqual([row.uncertain for row in w.handoffs.exits], [True])
 
     def test_a_download_pattern_that_cannot_match_an_expression_name_leaves_it_an_exit(self):
         w = self.workflow(
@@ -832,6 +837,175 @@ class JobOrderTests(RepoCase):
         self.assertEqual([(row.job, row.name) for row in exits], [("call", "d")])
 
 
+class NameThroughOutputTests(RepoCase):
+    NAME = "${{ needs.meta.outputs.name }}"
+
+    def meta_flow(self, upload: str, download_name: str, output: str):
+        w = self.workflow(
+            wf(
+                job("meta", head=f"    outputs:\n      name: {output}\n"),
+                job("build", UPLOAD.format(name=upload), head="    needs: meta\n"),
+                job(
+                    "deploy", DOWNLOAD.format(name=download_name), head="    needs: [meta, build]\n"
+                ),
+            )
+        )
+        return w.handoffs
+
+    def test_the_same_output_expression_on_both_sides_is_one_certain_artifact(self):
+        for output in ("${{ steps.x.outputs.name }}", "dist"):
+            with self.subTest(output):
+                handoffs = self.meta_flow(self.NAME, self.NAME, output)
+
+                self.assertEqual(
+                    (
+                        [edge for edge in handoffs.edges if edge.producer == "build"],
+                        handoffs.exits,
+                    ),
+                    ([Edge("build", "deploy", (self.NAME,), ())], []),
+                )
+
+    def test_the_same_output_inside_a_larger_name_is_one_certain_artifact(self):
+        name = f"pkg-{self.NAME}"
+
+        handoffs = self.meta_flow(name, name, "${{ steps.x.outputs.name }}")
+
+        self.assertEqual(
+            [edge for edge in handoffs.edges if edge.producer == "build"],
+            [Edge("build", "deploy", (name,), ())],
+        )
+
+    def test_an_upload_named_by_an_output_meets_a_download_that_spells_the_output_value(self):
+        handoffs = self.meta_flow(self.NAME, "dist", "dist")
+
+        self.assertEqual(
+            [edge.files for edge in handoffs.edges if edge.producer == "build"], [(self.NAME,)]
+        )
+
+    def test_an_output_that_is_a_called_workflow_output_is_an_uncertain_match_and_an_uncertain_exit(
+        self,
+    ):
+        model = self.read(
+            {
+                ".github/workflows/w.yml": wf(
+                    "  build:\n    uses: ./.github/workflows/c.yml\n",
+                    job(
+                        "deploy",
+                        DOWNLOAD.format(name="${{ needs.build.outputs.a }}"),
+                        head="    needs: build\n",
+                    ),
+                ),
+                ".github/workflows/c.yml": (
+                    "on:\n  workflow_call:\n    outputs:\n      a:\n"
+                    "        value: ${{ jobs.j.outputs.a }}\n"
+                    "jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    + UPLOAD.format(name="dist")
+                ),
+            }
+        )
+
+        handoffs = model.workflows["w"].handoffs
+
+        self.assertEqual(
+            (handoffs.edges, [(row.name, row.uncertain) for row in handoffs.exits]),
+            ([Edge("build", "deploy", ("dist",), ("a",), True)], [("dist", True)]),
+        )
+
+    def test_an_unfollowed_output_of_another_job_takes_nothing(self):
+        w = self.workflow(
+            wf(
+                job("a", UPLOAD.format(name="dist")),
+                job("other", head="    outputs:\n      n: ${{ steps.s.outputs.n }}\n"),
+                job(
+                    "deploy",
+                    DOWNLOAD.format(name="${{ needs.other.outputs.n }}"),
+                    head="    needs: [a, other]\n",
+                ),
+            )
+        )
+
+        self.assertEqual([edge.files for edge in w.handoffs.edges if edge.producer == "a"], [])
+
+    def test_needs_inside_a_called_workflow_do_not_resolve_against_the_callers_jobs(self):
+        model = self.read(
+            {
+                ".github/workflows/w.yml": wf(
+                    job(
+                        "build",
+                        UPLOAD.format(name="app"),
+                        head="    outputs:\n      name: app\n",
+                    ),
+                    "  call:\n    needs: build\n    uses: ./.github/workflows/c.yml\n",
+                ),
+                ".github/workflows/c.yml": (
+                    "on: workflow_call\njobs:\n"
+                    "  build:\n    runs-on: ubuntu-latest\n    outputs:\n      name: other\n"
+                    "    steps:\n" + UPLOAD.format(name="other") + "  use:\n    needs: build\n"
+                    "    runs-on: ubuntu-latest\n    steps:\n"
+                    + DOWNLOAD.format(name="${{ needs.build.outputs.name }}")
+                ),
+            }
+        )
+
+        handoffs = model.workflows["w"].handoffs
+
+        self.assertEqual(
+            ([edge for edge in handoffs.edges if edge.files], [row.name for row in handoffs.exits]),
+            ([], ["app"]),
+        )
+
+
+class MatrixNameTests(RepoCase):
+    def flow(self, matrix: str, download_name: str, extra_upload: str = ""):
+        w = self.workflow(
+            wf(
+                job(
+                    "build",
+                    UPLOAD.format(name="${{ matrix.target }}") + extra_upload,
+                    head=f"    strategy:\n      matrix:\n{matrix}",
+                ),
+                job("deploy", DOWNLOAD.format(name=download_name), head="    needs: build\n"),
+            )
+        )
+        return w.handoffs
+
+    def test_a_matrix_value_names_the_upload_a_literal_download_takes(self):
+        handoffs = self.flow("        target: [dist, docs]\n", "docs")
+
+        self.assertEqual(
+            (handoffs.edges, handoffs.exits),
+            ([Edge("build", "deploy", ("${{ matrix.target }}",), ())], []),
+        )
+
+    def test_a_value_added_by_include_names_the_upload_too(self):
+        matrix = "        os: [a]\n        include:\n          - target: extra\n"
+
+        handoffs = self.flow(matrix, "extra")
+
+        self.assertEqual([edge.uncertain for edge in handoffs.edges], [False])
+
+    def test_a_download_that_no_matrix_value_names_takes_nothing(self):
+        handoffs = self.flow("        target: [dist]\n", "docs")
+
+        self.assertEqual(handoffs.edges, [])
+
+    def test_an_unknown_matrix_gives_an_uncertain_edge_to_a_download_with_no_other_match(self):
+        handoffs = self.flow("        os: [a]\n", "docs")
+
+        self.assertEqual(
+            (
+                [(edge.files, edge.uncertain) for edge in handoffs.edges],
+                [(row.name, row.uncertain) for row in handoffs.exits],
+            ),
+            ([(("${{ matrix.target }}",), True)], [("${{ matrix.target }}", True)]),
+        )
+
+    def test_a_download_with_a_better_match_gets_no_uncertain_edge(self):
+        handoffs = self.flow("        os: [a]\n", "docs", UPLOAD.format(name="docs"))
+
+        self.assertEqual([edge.files for edge in handoffs.edges], [("docs",)])
+
+
 class OtherRunTests(RepoCase):
     def read_job(self, download_step: str, repository: str | None = None):
         w = self.read(
@@ -901,6 +1075,44 @@ class OtherRunTests(RepoCase):
                 handoffs = self.read_job(download(name="dist", **inputs, **{"github-token": "t"}))
 
                 self.assertTrue(handoffs.entries[0].uncertain)
+
+    def test_a_literal_run_id_is_certain_even_in_this_repository(self):
+        for repository in ("${{ github.repository }}", "me/own"):
+            with self.subTest(repository):
+                handoffs = self.read_job(
+                    download(
+                        name="dist",
+                        repository=repository,
+                        **{"run-id": "123", "github-token": "t"},
+                    ),
+                    repository="me/own",
+                )
+
+                self.assertEqual(
+                    [(row.name, row.uncertain) for row in handoffs.entries], [("dist", False)]
+                )
+
+    def test_the_run_that_triggered_this_one_is_certainly_another_run(self):
+        step = download(
+            name="dist", **{"run-id": "${{ github.event.workflow_run.id }}", "github-token": "t"}
+        )
+
+        handoffs = self.read_job(step)
+
+        self.assertEqual([(row.name, row.uncertain) for row in handoffs.entries], [("dist", False)])
+
+    def test_an_expression_run_id_in_this_repository_is_uncertain_and_takes_nothing_here(self):
+        step = download(
+            name="dist",
+            repository="me/own",
+            **{"run-id": "${{ steps.find.outputs.id }}", "github-token": "t"},
+        )
+
+        handoffs = self.read_job(step, repository="me/own")
+
+        self.assertEqual(
+            ([row.uncertain for row in handoffs.entries], handoffs.edges), ([True], [])
+        )
 
     def test_a_run_id_that_is_the_current_run_reads_this_run(self):
         step = download(
@@ -1147,17 +1359,19 @@ class UncertainTests(RepoCase):
 
         self.assertFalse(w.handoffs.exits[0].uncertain)
 
-    def test_a_name_that_is_only_an_expression_is_not_taken_by_a_literal_download(self):
+    def test_a_name_that_is_only_an_expression_is_not_taken_by_a_literal_download_that_has_a_match(
+        self,
+    ):
         w = self.workflow(
             wf(
-                job("a", UPLOAD.format(name="${{ matrix.name }}")),
+                job("a", UPLOAD.format(name="${{ matrix.name }}") + UPLOAD.format(name="report")),
                 job("b", DOWNLOAD.format(name="report"), head="    needs: a\n"),
             )
         )
 
         self.assertEqual(
             (w.handoffs.edges, [row.name for row in w.handoffs.exits]),
-            ([], ["${{ matrix.name }}"]),
+            ([Edge("a", "b", ("report",), (), False)], ["${{ matrix.name }}"]),
         )
 
     def test_a_name_that_is_only_an_expression_is_taken_by_the_same_expression(self):
@@ -1203,7 +1417,7 @@ class UncertainTests(RepoCase):
 
         self.assertEqual(
             (w.handoffs.edges, w.handoffs.exits),
-            ([Edge("a", "b", ("${{ steps.up.outputs.label }}",), ("label",), True)], []),
+            ([Edge("a", "b", ("${{ steps.up.outputs.label }}",), ("label",), False)], []),
         )
 
     def test_a_download_named_by_a_needs_output_of_another_text_takes_nothing(self):
