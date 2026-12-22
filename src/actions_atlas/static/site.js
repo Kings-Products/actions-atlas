@@ -3,7 +3,7 @@
   'use strict';
 
   const THEME_KEY = 'actions-atlas-theme';
-  const SIDEBAR_KEY = 'atlasSidebarScroll';
+  const SIDEBAR_KEY = 'actions-atlas-sidebar-scroll';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -12,12 +12,36 @@
   /** Returns markup for an icon defined in the page sprite. */
   const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-  /** Wraps the first occurrence of `query` (lower case) in <mark>, escaping everything. */
-  const highlight = (text, query) => {
-    const at = query ? text.toLowerCase().indexOf(query) : -1;
-    if (at < 0) return escapeHtml(text);
-    const end = at + query.length;
-    return `${escapeHtml(text.slice(0, at))}<mark>${escapeHtml(text.slice(at, end))}</mark>${escapeHtml(text.slice(end))}`;
+  /** Lower-cases text and turns `-`, `_`, `/`, `.` and whitespace into single spaces, keeping every position. */
+  const fold = (text) => String(text).toLowerCase().replace(/[-_/.\s]/g, ' ');
+
+  /** The words of a typed query, folded; a match needs every one of them, in any order. */
+  const queryWords = (query) => fold(query).split(' ').filter(Boolean);
+
+  /** Whether the folded `text` holds every word. */
+  const matchesAll = (text, words) => words.every((word) => fold(text).includes(word));
+
+  /** Wraps the first occurrence of each query word in <mark>, escaping everything. */
+  const highlight = (text, words) => {
+    const folded = fold(text);
+    const ranges = words
+      .map((word) => [folded.indexOf(word), word.length])
+      .filter(([at]) => at >= 0)
+      .map(([at, length]) => [at, at + length])
+      .sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    ranges.forEach(([start, end]) => {
+      const last = merged[merged.length - 1];
+      if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+      else merged.push([start, end]);
+    });
+    let html = '';
+    let from = 0;
+    merged.forEach(([start, end]) => {
+      html += `${escapeHtml(text.slice(from, start))}<mark>${escapeHtml(text.slice(start, end))}</mark>`;
+      from = end;
+    });
+    return html + escapeHtml(text.slice(from));
   };
 
   /** Toggles an expandable control and the element it controls through aria attributes. */
@@ -29,14 +53,10 @@
 
   /* ---------- Theme ---------- */
 
-  /** Keeps every theme button's label and state in step with the page theme. */
+  /** Keeps every theme button pressed while the dark theme is on; its name never changes. */
   const syncThemeButtons = () => {
     document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-      const label = button.querySelector('.label');
-      if (label) label.textContent = dark ? 'Light' : 'Dark';
-      button.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
-      button.setAttribute('aria-pressed', String(dark));
+      button.setAttribute('aria-pressed', String(document.documentElement.getAttribute('data-theme') === 'dark'));
     });
   };
 
@@ -112,15 +132,15 @@
 
     const visibleIn = (container) => container.querySelectorAll('.cat-row:not([hidden])').length;
 
-    const filterRows = (query) => {
+    const filterRows = (words) => {
       rows.forEach((row) => {
-        const haystack = `${row.dataset.name} ${row.dataset.desc || ''} ${row.dataset.inputs || ''}`.toLowerCase();
-        row.hidden = Boolean(query) && !haystack.includes(query);
+        const haystack = `${row.dataset.name} ${row.dataset.desc || ''} ${row.dataset.inputs || ''}`;
+        row.hidden = words.length > 0 && !matchesAll(haystack, words);
         const name = row.querySelector('[data-hl-name]');
         const prefix = row.dataset.prefix ? `<span class="pre">${escapeHtml(row.dataset.prefix)}</span>` : '';
-        if (name) name.innerHTML = prefix + highlight(row.dataset.short, query);
+        if (name) name.innerHTML = prefix + highlight(row.dataset.short, words);
         const desc = row.querySelector('[data-hl-desc]');
-        if (desc && row.dataset.desc) desc.innerHTML = highlight(row.dataset.desc, query);
+        if (desc && row.dataset.desc) desc.innerHTML = highlight(row.dataset.desc, words);
       });
     };
 
@@ -146,8 +166,9 @@
 
     const apply = () => {
       const term = input.value.trim();
-      const query = term.toLowerCase();
-      filterRows(query);
+      const words = queryWords(term);
+      const query = words.join(' ');
+      filterRows(words);
       updateCounts(query);
       updateStatus(query, term, visibleIn(root));
     };
@@ -184,10 +205,11 @@
     const items = Array.from(nav.querySelectorAll('li[data-name]'));
     const emptyMessage = nav.querySelector('.sb-empty');
     input.addEventListener('input', () => {
-      const query = input.value.trim().toLowerCase();
+      const words = queryWords(input.value);
+      const query = words.join(' ');
       let shown = 0;
       items.forEach((item) => {
-        const hit = !query || item.dataset.name.includes(query);
+        const hit = !query || matchesAll(item.dataset.name, words);
         item.hidden = !hit;
         if (hit) shown += 1;
       });
@@ -211,44 +233,48 @@
     return button;
   };
 
-  /** Keeps the sidebar scroll position across page loads (window.name works where storage is blocked). */
+  /** Keeps the sidebar scroll position across page loads and shows the current page's entry. */
   const keepSidebarScroll = () => {
     const nav = document.querySelector('.sidebar');
     if (!nav) return;
-    const fromName = () => {
-      const found = new RegExp(`${SIDEBAR_KEY}=(\\d+)`).exec(window.name || '');
-      return found ? Number(found[1]) : null;
+    const home = nav.querySelector('.sb-repo');
+    // Sites on one origin (GitHub Pages project sites) share sessionStorage, so the key holds the site path.
+    const key = `${SIDEBAR_KEY}:${home ? new URL(home.href, window.location.href).pathname : ''}`;
+    let saved = null;
+    try { saved = sessionStorage.getItem(key); } catch (_) { /* storage may be blocked */ }
+    if (saved !== null) nav.scrollTop = Number(saved);
+    revealCurrent(nav);
+    const save = () => {
+      try { sessionStorage.setItem(key, String(Math.round(nav.scrollTop))); } catch (_) { /* storage may be blocked */ }
     };
-    const read = () => {
-      try {
-        const stored = sessionStorage.getItem(SIDEBAR_KEY);
-        if (stored !== null) return Number(stored);
-      } catch (_) { /* storage may be blocked */ }
-      return fromName();
-    };
-    const write = (value) => {
-      try { sessionStorage.setItem(SIDEBAR_KEY, String(value)); } catch (_) { /* storage may be blocked */ }
-      try {
-        window.name = `${(window.name || '').replace(new RegExp(`${SIDEBAR_KEY}=\\d+;?`), '')}${SIDEBAR_KEY}=${value};`;
-      } catch (_) { /* window.name may be read-only */ }
-    };
-    const saved = read();
-    if (saved !== null) {
-      nav.scrollTop = saved;
-      requestAnimationFrame(() => { nav.scrollTop = saved; });
-    } else {
-      const current = nav.querySelector('[aria-current]');
-      if (current && current.scrollIntoView) current.scrollIntoView({ block: 'center' });
-    }
-    const save = () => write(Math.round(nav.scrollTop));
     nav.addEventListener('scroll', save, { passive: true });
     window.addEventListener('pagehide', save);
+  };
+
+  /** Whether `item` lies fully inside the visible part of the scrollable `box`. */
+  const isShownIn = (box, item) => {
+    const outer = box.getBoundingClientRect();
+    const inner = item.getBoundingClientRect();
+    return inner.top >= outer.top && inner.bottom <= outer.bottom;
+  };
+
+  /** Brings the entry of the current page into view, leaving the scroll alone when it already is. */
+  const revealCurrent = (nav) => {
+    const current = nav.querySelector('[aria-current]');
+    if (current && !isShownIn(nav, current)) centerIn(nav, current);
+  };
+
+  /** Scrolls only `box` (never the page) so that `item` sits in its middle. */
+  const centerIn = (box, item) => {
+    const offset = item.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTop += offset - (box.clientHeight - item.offsetHeight) / 2;
   };
 
   /* ---------- Job graph ---------- */
 
   const graphState = new WeakMap(); // graph element -> { scale, data }
   const pinnedJob = new WeakMap(); // graph element -> pinned job id
+  const shownJob = new WeakMap(); // graph element -> job whose edges are highlighted
 
   /** Reads the handoff data embedded next to a graph. */
   const readGraphData = (section) => {
@@ -278,6 +304,15 @@
   };
 
   const CORNER = 6;
+  const MARKER_GAP = 2;
+  const MARKER_POSITIONS = [0.5, 0.35, 0.65, 0.2, 0.8, 0.12, 0.88];
+
+  /** Lane and marker sizes come from the page (custom properties set by the generator). */
+  const readGeometry = (graph) => {
+    const style = getComputedStyle(graph);
+    const size = (name) => parseFloat(style.getPropertyValue(name)) || 0;
+    return { lane: size('--lane-h'), laneFirst: size('--lane-first'), termLane: size('--term-lane-h'), file: size('--marker'), value: size('--marker-value') };
+  };
 
   /** Path of an edge between adjacent columns: a smooth curve. */
   const curve = (x1, y1, x2, y2) => {
@@ -298,17 +333,31 @@
       + `V${rejoin} Q${gapEnd} ${to.y} ${gapEnd + r} ${to.y} H${to.x}`;
   };
 
-  /** Creates a handoff marker button on an edge. */
-  const addHandoffMarker = (graph, x, y, edge) => {
+  /** Picks the point of `path` nearest its middle where a marker of `size` overlaps no placed one. */
+  const markerSpot = (path, size, placed) => {
+    const length = path.getTotalLength();
+    const spots = MARKER_POSITIONS.map((fraction) => {
+      const point = path.getPointAtLength(length * fraction);
+      const room = Math.min(Infinity, ...placed.map((other) => Math.hypot(point.x - other.x, point.y - other.y) - (size + other.size) / 2));
+      return { x: point.x, y: point.y, room };
+    });
+    return spots.find((spot) => spot.room >= MARKER_GAP) || spots.reduce((best, spot) => (spot.room > best.room ? spot : best));
+  };
+
+  /** Creates a handoff marker button on an edge, away from the markers already placed. */
+  const addHandoffMarker = (graph, path, edge, geometry, placed) => {
     const files = edge.files || [];
     const values = edge.values || [];
     if (!files.length && !values.length) return;
+    const size = files.length ? geometry.file : geometry.value;
+    const spot = markerSpot(path, size, placed);
+    placed.push({ x: spot.x, y: spot.y, size });
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `hmark ${files.length ? 'file' : 'value'}`;
     button.innerHTML = icon(files.length ? 'file' : 'value');
-    button.style.left = `${x}px`;
-    button.style.top = `${y}px`;
+    button.style.left = `${spot.x}px`;
+    button.style.top = `${spot.y}px`;
     button.dataset.from = edge.from;
     button.dataset.to = edge.to;
     button.setAttribute('aria-haspopup', 'dialog');
@@ -319,11 +368,15 @@
   };
 
   /** Draws the dependency edges between job cards and their handoff markers. */
-  const drawNeeds = (graph, add, geometry, data, padTop) => {
-    const { cards, slotIn } = geometry;
+  const drawNeeds = (graph, add, layout) => {
+    const { cards, slotIn, padTop, geometry, data, placed } = layout;
     const needs = [];
     graph.querySelectorAll('.jobc[data-job]').forEach((card) => {
-      (card.dataset.needs || '').split(' ').filter(Boolean).forEach((n) => { if (cards[n]) needs.push([n, card.dataset.job]); });
+      [['needs', false], ['passes', true]].forEach(([attribute, indirect]) => {
+        (card.dataset[attribute] || '').split(' ').filter(Boolean).forEach((n) => {
+          if (cards[n]) needs.push(Object.assign([n, card.dataset.job], { indirect }));
+        });
+      });
     });
     const span = ([from, to]) => cards[to].col - cards[from].col;
     needs.filter((e) => span(e) > 1).sort((a, b) => span(a) - span(b)).forEach((e, lane) => { e.lane = lane; });
@@ -331,29 +384,25 @@
       const from = cards[edge[0]];
       const to = cards[edge[1]];
       const handoff = (data.edges || []).find((e) => e.from === edge[0] && e.to === edge[1]);
-      let d; let mx; let my;
+      let d;
       if (span(edge) <= 1) {
         d = curve(from.r, from.y, to.l, to.y);
-        mx = (from.r + to.l) / 2;
-        my = (from.y + to.y) / 2;
       } else {
-        const laneY = padTop - 10 - edge.lane * 14;
+        const laneY = padTop - geometry.laneFirst - edge.lane * geometry.lane;
         const gapStart = from.r + 6 + slotIn(`out${from.r}`) * 8;
         const gapEnd = to.l - 6 - slotIn(`in${to.l}`) * 8;
         d = detour({ x: from.r, y: from.y }, { x: to.l, y: to.y }, gapStart, gapEnd, laneY);
-        mx = (gapStart + gapEnd) / 2;
-        my = laneY;
       }
-      add('path', { d, 'data-from': edge[0], 'data-to': edge[1] });
+      const path = add('path', { d, 'data-from': edge[0], 'data-to': edge[1], ...(edge.indirect ? { class: 'passes' } : {}) });
       add('circle', { cx: from.r, cy: from.y, r: 3 });
       add('circle', { cx: to.l, cy: to.y, r: 3 });
-      if (handoff) addHandoffMarker(graph, mx, my, handoff);
+      if (handoff) addHandoffMarker(graph, path, handoff, geometry, placed);
     });
   };
 
   /** Draws the dashed lines between the entry and exit terminals and their jobs. */
-  const drawTerminals = (graph, add, geometry, rectOf, bottomBase) => {
-    const { cards, slotIn } = geometry;
+  const drawTerminals = (graph, add, layout, rectOf, bottomBase) => {
+    const { cards, slotIn, geometry } = layout;
     let lane = 0;
     const lastCol = Math.max(...Object.values(cards).map((c) => c.col));
     graph.querySelectorAll('.term').forEach((term) => {
@@ -368,7 +417,7 @@
       } else if (!out && job.col === 0) {
         d = curve(box.r, ty, job.l, job.y2);
       } else {
-        const laneY = bottomBase + lane * 14;
+        const laneY = bottomBase + lane * geometry.termLane;
         lane += 1;
         const start = out ? { x: job.r, y: job.y2 } : { x: box.r, y: ty };
         const end = out ? { x: box.l, y: ty } : { x: job.l, y: job.y2 };
@@ -399,23 +448,26 @@
     const padTop = parseFloat(style.paddingTop) || 0;
     const padBottom = parseFloat(style.paddingBottom) || 0;
     const height = graph.scrollHeight;
+    const geometry = readGeometry(graph);
     const lowest = (list) => Math.max(0, ...list.map((el) => rectOf(el).b));
-    const bottomBase = Math.max(lowest(Array.from(graph.querySelectorAll('.jobc'))), lowest(Array.from(graph.querySelectorAll('.term')))) + 14;
+    const bottomBase = Math.max(lowest(Array.from(graph.querySelectorAll('.jobc'))), lowest(Array.from(graph.querySelectorAll('.term')))) + geometry.termLane;
 
     const add = (tag, attrs) => {
       const el = document.createElementNS(SVG_NS, tag);
       Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
       svg.appendChild(el);
+      return el;
     };
-    const geometry = { cards, slotIn: makeSlots() };
-    drawNeeds(graph, add, geometry, state.data, padTop);
-    const lanes = drawTerminals(graph, add, geometry, rectOf, bottomBase);
+    const layout = { cards, slotIn: makeSlots(), padTop, geometry, data: state.data, placed: [] };
+    drawNeeds(graph, add, layout);
+    const lanes = drawTerminals(graph, add, layout, rectOf, bottomBase);
 
-    const needed = bottomBase + lanes * 14 + 8;
+    const needed = bottomBase + lanes * geometry.termLane + 8;
     svg.setAttribute('width', graph.scrollWidth);
     svg.setAttribute('height', Math.max(height, needed));
     if (needed > height) graph.style.paddingBottom = `${padBottom + needed - height}px`;
     applyZoom(graph);
+    highlightJob(graph, shownJob.get(graph) || null);
   };
 
   /** Shows the "scroll sideways" hint and edge shadows when the graph overflows its viewport. */
@@ -467,6 +519,7 @@
   /** Highlights a job's edges, markers and terminals (or clears the highlight with null). */
   const highlightJob = (graph, job) => {
     const matches = (el) => Boolean(job) && (el.dataset.from === job || el.dataset.to === job);
+    shownJob.set(graph, job);
     graph.classList.toggle('has-hl', Boolean(job));
     graph.querySelectorAll('.graph-edges path').forEach((p) => p.classList.toggle('hl', matches(p)));
     graph.querySelectorAll('.hmark').forEach((m) => m.classList.toggle('hl', matches(m)));
@@ -528,6 +581,11 @@
     closePopover(false);
     pop.innerHTML = `<button type="button" class="btn pop-close" data-pop-close aria-label="Close">${icon('close')}</button>${html}`;
     pop.hidden = false;
+    const heading = pop.querySelector('h3');
+    if (heading) {
+      heading.id = `${pop.id}-title`;
+      pop.setAttribute('aria-labelledby', heading.id);
+    }
     const figureBox = figure.getBoundingClientRect();
     const triggerBox = trigger.getBoundingClientRect();
     const left = triggerBox.left - figureBox.left + triggerBox.width / 2 - 180;
@@ -590,7 +648,6 @@
     const heads = jobHeads(section);
     const allOpen = heads.length > 0 && heads.every((h) => h.getAttribute('aria-expanded') === 'true');
     button.textContent = allOpen ? 'Collapse all' : 'Expand all';
-    button.setAttribute('aria-pressed', String(allOpen));
   };
 
   /** Wires the filter, type radios and groups of a long inputs table. */
@@ -603,12 +660,13 @@
     const empty = root.querySelector('.iempty');
 
     const apply = () => {
-      const query = text.value.trim().toLowerCase();
+      const words = queryWords(text.value);
+      const query = words.join(' ');
       const checked = radios.find((r) => r.checked);
       const type = checked ? checked.value : 'all';
       const filtering = query !== '' || type !== 'all';
       rows.forEach((row) => {
-        row.hidden = !((!query || row.dataset.name.includes(query)) && (type === 'all' || row.dataset.type === type));
+        row.hidden = !((!query || matchesAll(row.dataset.name, words)) && (type === 'all' || row.dataset.type === type));
       });
       groups.forEach((group) => {
         const shown = Array.from(group.querySelectorAll('.prow[data-name]')).filter((r) => !r.hidden).length;
@@ -679,7 +737,11 @@
       const column = menu.closest('.sb-col');
       const open = !column.classList.contains('is-open');
       setMenu(column, open);
-      if (open) { const first = column.querySelector('.sb-filter input, .sb-link'); if (first) first.focus(); }
+      if (open) {
+        revealCurrent(column.querySelector('.sidebar'));
+        const first = column.querySelector('.sb-filter input, .sb-link');
+        if (first) first.focus({ preventScroll: true });
+      }
       return;
     }
     const tocLink = target.closest('.mtoc a');

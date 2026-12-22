@@ -1,9 +1,52 @@
+import re
 import tempfile
 import unittest
+from importlib.resources import files
 from pathlib import Path
 
 from actions_atlas.render._assets import resolve_style, write_assets
 from actions_atlas.render._options import OptionsError, Style
+
+
+def _tokens(block: str) -> dict[str, str]:
+    return dict(re.findall(r"(--[\w-]+):\s*(#[0-9A-Fa-f]{6})", block))
+
+
+def _luminance(color: str) -> float:
+    channels = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast(first: str, second: str) -> float:
+    high, low = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+class ContrastTests(unittest.TestCase):
+    BACKGROUNDS = ("--bg", "--bg-subtle", "--bg-muted", "--accent-subtle", "--code-bg")
+
+    def setUp(self):
+        css = files("actions_atlas").joinpath("static", "site.css").read_text(encoding="utf-8")
+        light = _tokens(css[css.index(":root") : css.index('[data-theme="dark"]')])
+        dark = _tokens(css[css.index('[data-theme="dark"]') : css.index("/* ---------- 2.")])
+        self.themes = {"light": light, "dark": {**light, **dark}}
+
+    def worst(self, theme: str, foreground: str) -> float:
+        tokens = self.themes[theme]
+        return min(contrast(tokens[foreground], tokens[bg]) for bg in self.BACKGROUNDS)
+
+    def test_the_faint_text_color_reaches_4_5_on_every_background_in_both_themes(self):
+        for theme in self.themes:
+            self.assertGreaterEqual(self.worst(theme, "--text-3"), 4.5, theme)
+
+    def test_the_border_of_controls_reaches_3_on_every_background_in_both_themes(self):
+        for theme in self.themes:
+            self.assertGreaterEqual(self.worst(theme, "--border-control"), 3.0, theme)
+
+    def test_the_contrast_formula_matches_the_known_extremes(self):
+        self.assertAlmostEqual(contrast("#000000", "#FFFFFF"), 21.0)
+        self.assertAlmostEqual(contrast("#FFFFFF", "#FFFFFF"), 1.0)
 
 
 class ResolveStyleTests(unittest.TestCase):

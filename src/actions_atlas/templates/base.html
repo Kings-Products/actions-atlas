@@ -18,12 +18,13 @@
   </script>
 </head>
 <body class="site-page">
+  <a class="skip" href="#main">Skip to content</a>
   {{ sprite() }}
   <div class="site{{ ' site-embed' if shell.embed else '' }}">
     {% if shell.sidebar %}
     {% include "partials/sidebar.html" %}
     {% endif %}
-    <main class="main">
+    <main class="main" id="main" tabindex="-1">
       {% block main %}{% endblock %}
     </main>
   </div>
