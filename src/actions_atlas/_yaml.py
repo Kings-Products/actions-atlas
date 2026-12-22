@@ -2,7 +2,9 @@
 
 GitHub reads workflow files as YAML 1.2 (core schema), not as the YAML 1.1 that PyYAML implements:
 `on`, `off`, `yes` and `no` are plain strings, `0755` is the number 755 and `1:30` is a string. The
-loader here resolves plain scalars the 1.2 way.
+loader here resolves plain scalars the 1.2 way. The 1.1 value (`=`) and merge (`<<`) types are not
+part of the 1.2 core schema, and GitHub's own parser does not enable merge keys, so `=` is text and
+`<<` is an ordinary key.
 """
 
 import datetime
@@ -28,6 +30,8 @@ _REPLACED_TAGS = frozenset(
         "tag:yaml.org,2002:int",
         "tag:yaml.org,2002:float",
         "tag:yaml.org,2002:timestamp",
+        "tag:yaml.org,2002:value",
+        "tag:yaml.org,2002:merge",
     }
 )
 
@@ -168,7 +172,9 @@ def _non_finite(value: float) -> str:
 
 
 def _text_key(key: Any) -> str:
-    """Spell a mapping key the way YAML 1.2 would: booleans lower-case, anything else as text."""
+    """Spell a mapping key the way YAML 1.2 would: `null`, booleans lower-case, else as text."""
+    if key is None:
+        return "null"
     if isinstance(key, bool):
         return "true" if key else "false"
     if isinstance(key, float) and not math.isfinite(key):

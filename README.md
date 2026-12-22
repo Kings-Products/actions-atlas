@@ -51,7 +51,8 @@ processing failed unexpectedly.
 
 YAML is read with the YAML 1.2 rules GitHub uses, not the YAML 1.1 of most libraries: `on`, `off`,
 `yes` and `no` stay text, `0755` is the number 755, and only `true` and `false` (in the casings the
-core schema allows) are booleans. A YAML anchor that refers to its own node, or aliases that expand into
+core schema allows) are booleans. A plain `=` is text, a `<<` key is an ordinary key (merge keys are
+not part of YAML 1.2 and GitHub's parser does not enable them), and a `null` key is spelt `null`. A YAML anchor that refers to its own node, or aliases that expand into
 more than 500,000 values, send the file to `skipped`; `.nan` and `.inf` become the text `.nan`,
 `.inf`, `-.inf` since JSON has no such numbers.
 

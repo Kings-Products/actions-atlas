@@ -91,6 +91,14 @@ class Yaml12Tests(unittest.TestCase):
     def test_null_spellings_are_null(self):
         self.assertEqual(load_yaml("[~, null, Null, NULL]"), [None] * 4)
 
+    def test_a_lone_equals_sign_stays_text(self):
+        self.assertEqual(load_yaml("X: =\n"), {"X": "="})
+
+    def test_a_merge_key_is_an_ordinary_key(self):
+        value = load_yaml("base: &b {x: 1}\nuse:\n  <<: *b\n  y: 2\n")
+
+        self.assertEqual(value["use"], {"<<": {"x": 1}, "y": 2})
+
     def test_a_date_stays_text(self):
         self.assertEqual(load_yaml("2024-01-02"), "2024-01-02")
 
@@ -99,9 +107,6 @@ class Yaml12Tests(unittest.TestCase):
 
     def test_a_folded_boolean_looking_environment_value_stays_text(self):
         self.assertEqual(load_yaml("GO111MODULE: on\n"), {"GO111MODULE": "on"})
-
-    def test_a_mapping_merge_key_still_works(self):
-        self.assertEqual(load_yaml("a: &x {k: 1}\nb:\n  <<: *x\n"), {"a": {"k": 1}, "b": {"k": 1}})
 
     def test_broken_yaml_is_a_parse_error(self):
         with self.assertRaisesRegex(ParseError, "^invalid YAML: "):
@@ -158,9 +163,10 @@ class JsonableTests(unittest.TestCase):
         self.assertEqual(jsonable(value), {"d": "2024-01-02", "t": "2024-01-02T03:04:00"})
 
     def test_keys_become_text(self):
-        self.assertEqual(
-            jsonable({2: "a", True: "b", None: "c"}), {"2": "a", "true": "b", "None": "c"}
-        )
+        self.assertEqual(jsonable({2: "a", True: "b"}), {"2": "a", "true": "b"})
+
+    def test_a_null_key_is_spelt_null(self):
+        self.assertEqual(jsonable({None: "c"}), {"null": "c"})
 
     def test_sets_and_tuples_become_lists(self):
         self.assertEqual(jsonable({"t": (1, 2), "s": {3}}), {"t": [1, 2], "s": [3]})
