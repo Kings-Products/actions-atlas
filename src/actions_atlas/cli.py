@@ -6,14 +6,14 @@ import json
 import os
 import re
 import sys
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__, _gitinfo
-from ._flowdiff import diff_models
+from ._flowdiff import ChangeState, diff_sides
+from ._flowfiles import drop_unchanged, read_side, working_files
 from ._flowreport import render_comment
-from ._gitsnapshot import RefError, snapshot
+from ._gitsnapshot import RefError, base_files
 from ._rules import ConfigError
 from .model import Model
 from .reader import read_repository
@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     flow = subcommands.add_parser(
         "flow", help="draw the workflows that changed since a git ref as Mermaid, as Markdown"
     )
-    _add_read_arguments(flow)
+    flow.add_argument("repo", type=Path, help="path of the GitHub Actions repository to read")
     flow.add_argument("--base", required=True, help="git ref of the version to compare against")
     flow.add_argument("-o", "--output", type=Path, help="write the Markdown here instead of stdout")
     return parser
@@ -189,19 +189,20 @@ def _report_unknown_coverage(model: Model, coverage: dict[str, int]) -> None:
 
 def _flow(args: argparse.Namespace) -> int:
     """Compare the working tree with `--base` and write the Markdown of the changed workflows."""
-    head = _read_model(args.repo, args.repository, args.config)
-    if head is None:
+    if not args.repo.is_dir():
+        print(f"actions-atlas: {args.repo} is not a folder", file=sys.stderr)
         return USAGE_EXIT_CODE
-    with tempfile.TemporaryDirectory(prefix="actions-atlas-base-") as folder:
-        try:
-            snapshot(args.repo, args.base, Path(folder))
-        except RefError as error:
-            print(f"actions-atlas: {error}", file=sys.stderr)
-            return USAGE_EXIT_CODE
-        base = _read_model(Path(folder), None, None)
-    if base is None:
+    try:
+        base, head = drop_unchanged(base_files(args.repo, args.base), working_files(args.repo))
+    except RefError as error:
+        print(f"actions-atlas: {error}", file=sys.stderr)
         return USAGE_EXIT_CODE
-    return _write_text(render_comment(diff_models(base, head)), args.output)
+    diffs = diff_sides(read_side(base), read_side(head))
+    for diff in diffs:
+        if diff.state is ChangeState.UNREADABLE:
+            message = f"actions-atlas: could not read {diff.source}: {diff.note}"
+            print(" ".join(message.split()), file=sys.stderr)
+    return _write_text(render_comment(diffs), args.output)
 
 
 def _write_text(text: str, output: Path | None) -> int:

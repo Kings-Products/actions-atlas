@@ -243,3 +243,29 @@ class GitBytesTests(unittest.TestCase):
 
             self.assertIsNone(gitinfo.git_bytes(repo, "rev-parse", "--verify", "nope"))
             self.assertIsInstance(gitinfo.git_bytes(repo, "status", "--porcelain"), bytes)
+
+
+class HardenedCallTests(unittest.TestCase):
+    def test_every_call_switches_off_programs_hooks_fetches_and_locks(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"x")
+        with mock.patch.object(subprocess, "run", return_value=done) as run:
+            gitinfo.git_bytes(Path("/repo"), "status", stdin=b"in")
+
+        args, kwargs = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(args[:2], ["git", "--no-optional-locks"])
+        for option in (
+            "core.fsmonitor=false",
+            f"core.hooksPath={os.devnull}",
+            "protocol.allow=never",
+        ):
+            self.assertIn(option, args)
+        self.assertEqual(args[-3:], ["-C", "/repo", "status"])
+        self.assertEqual(
+            {
+                k: kwargs["env"][k]
+                for k in ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT")
+            },
+            {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_TERMINAL_PROMPT": "0"},
+        )
+        self.assertEqual(kwargs["input"], b"in")
+        self.assertEqual(kwargs["timeout"], 30)

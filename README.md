@@ -321,7 +321,7 @@ out, and an entry that is empty, absolute or holds `.` or `..` is a usage error.
 ## The `flow` command
 
 ```bash
-actions-atlas flow <repo> --base <git ref> [-o FILE] [--repository owner/name] [--config rules.yml]
+actions-atlas flow <repo> --base <git ref> [-o FILE]
 ```
 
 Compares the working tree of `<repo>` with the version at `--base` and draws the workflows that changed
@@ -329,37 +329,60 @@ as vertical Mermaid flowcharts in Markdown, ready for a pull request comment. Ev
 the YAML; no model is involved. The output is empty (exit code 0) when no workflow changed. An unknown
 ref, or a folder that is not the root of a git repository, is a usage error (exit code 2).
 
+Only `.github/workflows` is read, on both sides, with workflow discovery alone: no `action.yml`, no
+config file, no handoffs (so `--repository` and `--config` do not exist here). Both sides follow the
+same rules: regular files only (a symlink is never read), at most 500 files, 1 MiB per file and 8 MiB
+in all, nothing written to disk. A file beyond a cap is reported as unreadable on every run, even when
+it did not change: its content is not read, so it cannot be compared. Each file is a workflow of its
+own, keyed by its whole name: `a.yml` and `a.yaml` are two workflows.
+
 | What changed | How it is shown |
 |---|---|
 | A workflow added or removed | Every job is drawn as new or removed |
 | A job added or removed | One box, labelled `new` or `removed`; a removed job keeps its old edges, dashed |
-| A job's display name, `needs`, `if`, `runs-on`, called workflow, `with`, `secrets`, `permissions`, `strategy` or environment | One amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `with`, `secrets`, `permissions`, `matrix`, `environment` (`needs: a` and `needs: [a]` are equal) |
+| A job's display name, `needs`, `if`, `runs-on`, called workflow, `with`, `secrets`, `permissions`, `strategy` or environment | One amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `inputs`, `secrets`, `permissions`, `matrix`, `environment` (`needs: a` and `needs: [a]` are equal) |
+| Any other key of a job (`env`, `timeout-minutes`, `container`, `services`, `concurrency`, `defaults`, `outputs`, `continue-on-error`, ...) | The same box, labelled `settings` |
 | A workflow's `on` | The workflow is changed and its trigger node is amber, labelled `trigger changed` |
-| A workflow file renamed with the same jobs and triggers | One entry, "renamed from `<old file>`", not a removal plus an addition |
-| A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `with`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
+| A workflow's `name`, `permissions`, `env`, `concurrency`, `defaults` or any other top-level key | A line under the heading: "Workflow-level changes: permissions, env." |
+| A workflow file renamed with the same name, jobs, triggers and workflow-level keys | One entry, "renamed from `<old file>`", not a removal plus an addition |
+| A file whose extension changed together with its content (`w.yml` to `w.yaml`) | One renamed workflow, compared as such |
+| A workflow file that cannot be read on either side (invalid YAML, over a cap, ...) | Never shown as removed or new: "could not be read" with the reason in the Markdown and on stderr; a file that is identical on both sides is not reported |
+| A job's steps | An amber box holding the steps, top to bottom: `new`, `removed`, `moved`, or what changed (`name`, `version v3 -> v4`, `action`, `inputs`, `condition`, `script`, `env`, `settings`); runs of unchanged steps collapse into one node, and a job with more than 12 step nodes shows the first 12 and `+N more` |
 
-Formatting and comments are not changes. Steps are paired between the two versions by identical
-content, `id`, `name`, action without its version, then by position among what is left (only between
-steps of the same kind), so a version bump is a change and not a removal plus an addition. Workflow-level
-settings other than `on` do not count as changes.
+Formatting and comments are not changes. Values are compared by a fingerprint that tells `true` from `1`
+and `1` from `"1"`; it walks the values without rendering them and hashes a long text once however many
+aliases repeat it, so time is bounded by the 500,000 values the YAML reader allows and memory by the
+nesting depth.
+Steps are paired between the two versions by identical content first (in order: the common start and
+end, then the longest common run, then a greedy pairing past a size cap), then by `id`, `name`, action
+without its version, and last by position among what is left (only between steps of the same kind), so
+a version bump is a change and not a removal plus an addition, and removing the first of two identical
+steps removes the first. A version label shortens only a 40-character commit SHA; when the two texts
+would read the same it says just `version`.
 
 Each diagram starts with the trigger, then one node per job in `needs` order: the name in bold, what it
-does (the called workflow file, the action of a single-step job, or the step count) and the change.
-An edge into a job that needs several others is drawn only from those the others do not already imply (A, B, B needs A: only B), and carries a label only when its target has an `if`: `if released == 'true'` (the `needs.<job>.outputs.` prefix is dropped), on the first incoming edge only. A state is always written in words as well
-as drawn: green stroke for new, amber for changed, red dashed for removed; only strokes are set, so
-the colours read in GitHub's light and dark themes.
+does (the called workflow file, the action of a single-step job, or the step count) and the change. A
+`needs` that names no job of the file the job is written in (a job removed since is not one) is
+written `needs unknown job` on that job. An edge into a job
+that needs several others is drawn only from those the others do not already imply (A, B, B needs A:
+only B), and carries a label only when its target has an `if`: `if released == 'true'` (the
+`needs.<job>.outputs.` and `github.event.` prefixes are dropped, the markers only when the text is one
+single expression, 60 characters at most), on the first incoming edge only. A state is always written
+in words as well as drawn: green stroke for new, amber for changed, red dashed for removed; only strokes
+are set, so the colours read in GitHub's light and dark themes.
 
-Limits: at most 5 workflows are drawn, the rest are listed by name in a `<details>`; a diagram over
-Mermaid's 50,000 characters or 500 edges becomes a list of its changed jobs; the whole output stays
-under GitHub's 65,536-character comment limit.
+Limits: at most 5 workflows are drawn, the rest are listed by name in a `<details>`; a workflow with
+more than 500 jobs, or a diagram over Mermaid's 50,000 characters or 500 edges, becomes a list of its
+changed jobs; the whole output stays under GitHub's 65,536-character comment limit.
 
 Trust model: names, conditions and refs are untrusted text. Node ids are generated (`j1`, `j2s1`), text
 only appears inside quoted labels after every character other than letters, digits, spaces and
-`.,/+=:'-` is written as a numeric entity (so no quote, bracket, tag, `%%{` directive, link, mention or
-issue reference survives), and headings use Markdown code spans. The base version is read as git
-objects with the same hardened calls as above: only regular `.yml`/`.yaml` files up to 1 MiB are
-written to a temporary folder, never checked out; symlinks, submodules and paths holding `..` or `.git`
-are skipped, and nothing from the repository is run.
+`.,/+=:'-` is written as a numeric entity, and a colon before `//` too (so no quote, bracket, tag,
+`%%{` directive, `scheme://` link, mention or issue reference survives), and headings use Markdown code
+spans. The base version is read as git objects with the same hardened calls as above: never checked out
+and never written to disk; only regular files directly inside `.github/workflows` are taken, symlinks and
+submodules are skipped, a ref that git cannot read completely (a failed read, a missing object) is a usage
+error and never an empty version, and nothing from the repository is run.
 
 ### Comment on pull requests
 
@@ -372,6 +395,12 @@ on: pull_request
 permissions:
   contents: read
   pull-requests: write
+
+# One run per pull request: a newer push replaces the one in progress, so two runs never race to
+# create the comment.
+concurrency:
+  group: workflow-flow-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   flow:
@@ -386,23 +415,60 @@ jobs:
 
 | Input | Meaning |
 |---|---|
-| `base` | Git ref to compare against; default: the merge base of the checkout with the tip of the pull request's base branch |
+| `base` | Git ref to compare against; default: see "The base" below |
 | `github-token` | Token that writes the comment; default `${{ github.token }}` |
-| `python-version` | Python that runs the engine; default `3.13` |
+| `python-version` | Python that runs the engine; default `3.13` (installed without changing the job's own Python) |
 
+- Only the `pull_request` event is supported. `pull_request_target` is refused with an error: it checks out the
+  base branch, not the pull request, and runs with a write token, so there is nothing safe to draw.
 - One comment per pull request. It starts with a hidden marker and is only recognised when the token's own
   login wrote it (`GITHUB_TOKEN`, a personal token or a GitHub App token), so a marker pasted by someone else is
   ignored. It is created on the first change, updated only when its text differs, and rewritten to
-  "No workflow changes." when the flow disappears; nothing is posted when there never was a change.
-- The engine is installed from the action's own checkout, in a virtual environment under the runner's
-  temporary folder, so the action and the engine are always the same version and the caller's
-  repository is not touched. That checkout has no git history, which hatch-vcs needs to compute the
-  version, so the install sets `SETUPTOOLS_SCM_PRETEND_VERSION` (the reported version is `0.0.0+flowcomment`).
+  "No workflow changes." when the flow disappears; nothing is posted when there never was a change. If several
+  comments of ours exist (two runs raced), the oldest is updated and the others are deleted.
+- The comment ends with a small line saying which commit it was drawn for. That line is ignored when deciding
+  whether the text changed, so a push that changes no workflow writes nothing. When a run fails before drawing,
+  the existing comment gets one line on top saying that the last run failed for that commit and the drawing
+  below may be out of date; the next good run removes it. A failed run never creates a comment.
+- A body that would pass GitHub's 65,536 characters (marker, flow and footer together) is replaced by a note
+  pointing to the job summary, which always holds the full Markdown.
 - On a pull request from a fork the token is read-only: the Markdown goes to the job summary only, with a
-  notice, and the job stays green. The summary is always written. A token refused with 401 or 403 is treated
-  the same way.
-- A shallow clone fails with the instruction to set `fetch-depth: 0`: the base commit must be in the checkout.
-- The logic is in `actions/flow-comment/flow_comment.py` (standard library only); `action.yml` only calls it.
+  notice, and the job stays green. A token refused with 401, or with 403 that is not a rate limit, is treated
+  the same way. A rate limit, a server error or a network failure is retried (3 attempts, a short wait between
+  them) for reads, updates and deletes, never for the request that creates the comment; if it still fails the
+  job fails.
+- The identity of the token is asked of GraphQL. When it does not answer, only the workflow's own token (the
+  default `github-token`) falls back to `github-actions[bot]`; any other token fails the job instead of guessing
+  whose comments to edit.
+
+### The base
+
+- When HEAD is a merge commit whose second parent is the pull request head (what `pull_request` checks out by
+  default), the base is its first parent: the base branch as it was when GitHub made the merge.
+- When HEAD is the pull request head itself (a checkout of `github.event.pull_request.head.sha`), the base is the
+  merge base of HEAD with `origin/<base branch>`, or with the base commit the event reports when that branch is not
+  in the checkout.
+- Any other HEAD fails with a message instead of drawing "No workflow changes.".
+- The `base` input replaces all of this when it resolves to a commit of the checkout. A shallow clone is fine as
+  long as the commit needed is in it; otherwise the job fails and asks for `fetch-depth: 0`.
+
+### Security
+
+The workspace is the pull request's, so nothing in it may run with the token at hand: every child process (git,
+pip, the engine) starts in a temporary folder (under `RUNNER_TEMP` when set), with no `GH_TOKEN` in its
+environment, and Python runs isolated (`-I`), the script itself included, so a `pip.py` or `sitecustomize.py`
+in the workspace is never imported. git is called by its absolute path with fsmonitor, hooks and protocols off.
+A child's stderr goes to the log between `::stop-commands::` lines with a random token, so nothing a pull request
+wrote in it can issue a workflow command; the `::error::` annotation carries only one escaped line of it.
+
+### How it runs
+
+- The engine is installed from the action's own checkout, in a virtual environment under the temporary folder,
+  so the action and the engine are always the same version and the caller's repository is not touched. That
+  checkout has no git history, which hatch-vcs needs to compute the version, so the install sets
+  `SETUPTOOLS_SCM_PRETEND_VERSION` (the reported version is `0.0.0+flowcomment`).
+- The logic is in `actions/flow-comment/flow_comment.py` (standard library only); `action.yml` only sets up Python
+  (`update-environment: false`, the step's `python-path` is passed to the script) and calls it.
 
 ## Development
 

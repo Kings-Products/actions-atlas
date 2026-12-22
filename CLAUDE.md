@@ -23,8 +23,9 @@ prints the JSON model, `build` renders the site.
 | `_requirements.py` | What the caller must provide besides inputs: environment variables and token permissions, from the description |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git; `git_bytes`, the one hardened git call |
-| `_gitsnapshot.py` | `snapshot`: writes the regular `.yml`/`.yaml` blobs of a git ref into a folder (no checkout, no symlinks, unsafe paths skipped) |
-| `_flowdiff.py` | `diff_models`: compares two models per workflow, job and step (table of tracked fields, ordered step matching) |
+| `_flowfiles.py` | The workflow files of one side of `flow` (`working_files`, size and count caps, `drop_unchanged`, `read_side` through workflow discovery, one workflow per whole file name; `Side` holds the readable and the unreadable) |
+| `_gitsnapshot.py` | `base_files`: the regular workflow blobs of a git ref, read in memory (no checkout, nothing written; a failed or missing read is a `RefError`) |
+| `_flowdiff.py` | `diff_sides`: compares two sides per workflow, job and step (tables of tracked fields, ordered step matching, renames, unreadable files) |
 | `_flowdraw.py` | `render_diagram`: one vertical Mermaid flowchart per workflow diff; `escape` is the only way text reaches a label |
 | `_flowreport.py` | `render_comment`: headings, legend, size limits and the list fallbacks of the `flow` output |
 | `render/__init__.py` | Renderer API: `build_site`, `SiteOptions`, `Style`, `resolve_ref`, `load_coverage`, `OptionsError` |
@@ -38,7 +39,7 @@ prints the JSON model, `build` renders the site.
 | `render/_views.py` | The dataclasses handed to the templates |
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
 | `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
-| `../actions/flow-comment/` | Composite action `flow-comment`: `action.yml` calls `flow_comment.py` (standard library only), which installs the engine from the action's checkout, runs `flow` and keeps one comment per pull request; tested in `tests/test_flow_comment.py` with a fake API |
+| `../actions/flow-comment/` | Composite action `flow-comment`: `action.yml` sets up Python and runs `flow_comment.py` with `python -I` (standard library only), which resolves the base from the pull request's merge commit, installs the engine from the action's checkout in a temporary folder, runs `flow` and keeps one comment per pull request (no token and no workspace folder for any child process); tested in `tests/test_flow_comment.py` with a fake API and real git repositories |
 | `templates/` | `base.html`, one template per page type, `partials/` (macros, sprite) and `sections/` (one per section kind) |
 | `static/` | `site.css` (tokens first, labelled sections), `site.js` (small named functions) and `favicon.svg` |
 

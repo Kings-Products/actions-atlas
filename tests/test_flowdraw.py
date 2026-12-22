@@ -1,6 +1,10 @@
 import re
+import time
 import unittest
+from unittest import mock
 
+from actions_atlas import _flowdraw
+from actions_atlas._flowdiff import ChangeState, JobDiff
 from actions_atlas._flowdraw import (
     MAX_STEP_NODES,
     escape,
@@ -194,8 +198,7 @@ class RenderDiagramTests(FlowCase):
         text = self.diagram(base, head)
 
         self.assertEqual(len(re.findall(r"j1s\d+\[", text)), MAX_STEP_NODES + 1)
-        self.assertIn('"+', text)
-        self.assertIn(" more", text)
+        self.assertIn('["+18 more"]', text)
 
     def test_a_step_is_named_by_name_then_action_then_script(self):
         head = workflow(
@@ -275,6 +278,201 @@ class EdgeTests(FlowCase):
         jobs = self.job("a") + self.job("b", "a", "    if: needs.a.outputs.released == 'true'\n")
 
         self.assertIn("j1 -->|\"if released == 'true'\"| j2", self.edges(jobs))
+
+
+class ConditionTests(FlowCase):
+    def label(self, condition: str) -> str:
+        return _flowdraw._condition_label(condition)
+
+    def test_a_single_expression_loses_its_markers(self):
+        self.assertEqual(self.label("${{ github.ref == 'x' }}"), "if github.ref == 'x'")
+
+    def test_two_expressions_stay_whole(self):
+        label = self.label("${{ github.a }} && ${{ github.b }}")
+
+        self.assertEqual(label.count("#36;#123;#123;"), 2)
+        self.assertEqual(label.count("#125;#125;"), 2)
+
+    def test_text_that_only_starts_or_ends_like_an_expression_stays_whole(self):
+        self.assertIn("#36;#123;#123;", self.label("${{ a"))
+        self.assertIn("#125;#125;", self.label("a }}"))
+
+    def test_an_unterminated_expression_with_many_spaces_is_not_slow(self):
+        started = time.monotonic()
+
+        self.label("${{" + " " * 3000 + "x")
+
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_the_needs_output_prefix_and_a_leading_github_event_are_dropped(self):
+        self.assertEqual(self.label("needs.a.outputs.x == 'y'"), "if x == 'y'")
+        self.assertEqual(
+            self.label("github.event.pull_request.draft != true"),
+            "if pull_request.draft #33;= true",
+        )
+
+    def test_a_condition_of_sixty_characters_is_not_cut(self):
+        condition = "a" * 57
+        self.assertEqual(self.label(condition), f"if {condition}")
+
+    def test_a_longer_condition_is_cut_with_an_ellipsis(self):
+        self.assertTrue(self.label("a" * 58).endswith("#8230;"))
+
+
+class LinkTests(unittest.TestCase):
+    def test_a_colon_before_two_slashes_is_written_as_an_entity(self):
+        self.assertEqual(escape("see https://evil.test/x"), "see https#58;//evil.test/x")
+
+    def test_other_colons_stay(self):
+        self.assertEqual(escape("push: main"), "push: main")
+
+
+class SurrogateTests(unittest.TestCase):
+    def test_a_lone_surrogate_cannot_reach_the_output(self):
+        escape("a\udc80b").encode("utf-8")
+
+
+class JobLimitTests(FlowCase):
+    def jobs(self, count: int, extra: str = "") -> str:
+        text = "on: push\njobs:\n  j0: {runs-on: x}\n"
+        text += "".join(f"  j{n}: {{needs: j0, runs-on: x}}\n" for n in range(1, count))
+        return text + extra
+
+    def render(self, head: str):
+        return render_diagram(self.compare({}, {"w.yml": head})[0])
+
+    def test_exactly_the_edge_limit_is_drawn(self):
+        text = self.render(self.jobs(500))
+
+        self.assertEqual(text.count("->"), 500)
+
+    def test_one_edge_more_than_the_limit_is_refused(self):
+        extra = "  last: {needs: [j0, j1], runs-on: x}\n"
+
+        self.assertIsNone(self.render(self.jobs(499, extra)))
+
+    def test_more_jobs_than_the_edge_limit_are_refused_before_anything_is_ordered(self):
+        diff = self.compare({}, {"w.yml": self.jobs(501)})[0]
+
+        with mock.patch.object(_flowdraw, "_ordered", side_effect=AssertionError("ordered")):
+            self.assertIsNone(render_diagram(diff))
+
+    def test_the_order_of_a_long_reversed_chain_is_found_in_linear_time(self):
+        jobs = tuple(
+            JobDiff(f"a{n}", ChangeState.ADDED, ("new",), {"needs": f"a{n + 1}"})
+            for n in range(20_000)
+        )
+        started = time.monotonic()
+
+        ordered = _flowdraw._ordered(jobs)
+
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual([job.job_id for job in ordered][:2], ["a19999", "a19998"])
+        self.assertEqual(len(ordered), 20_000)
+
+    def test_a_cycle_still_orders_every_job_once(self):
+        jobs = tuple(
+            JobDiff(name, ChangeState.ADDED, ("new",), {"needs": other})
+            for name, other in (("a", "b"), ("b", "a"), ("c", "a"))
+        )
+
+        ordered = _flowdraw._ordered(jobs)
+
+        self.assertEqual(sorted(job.job_id for job in ordered), ["a", "b", "c"])
+        self.assertEqual(ordered[-1].job_id, "c")
+
+    def test_a_job_that_needs_two_jobs_of_a_cycle_keeps_both_edges(self):
+        head = "on: push\njobs:\n  a: {needs: b}\n  b: {needs: a}\n  c: {needs: [a, b]}\n"
+
+        text = self.render(head)
+
+        self.assertIn("j1 --> j3", text)
+        self.assertIn("j2 --> j3", text)
+
+    def test_above_the_reduction_limit_every_need_is_drawn(self):
+        head = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a}\n  c: {needs: [a, b]}\n"
+
+        with mock.patch.object(_flowdraw, "MAX_REDUCED_JOBS", 2):
+            text = self.render(head)
+
+        self.assertIn("j1 --> j3", text)
+
+    def test_at_the_reduction_limit_a_shortcut_is_still_dropped(self):
+        head = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a}\n  c: {needs: [a, b]}\n"
+
+        with mock.patch.object(_flowdraw, "MAX_REDUCED_JOBS", 3):
+            text = self.render(head)
+
+        self.assertNotIn("j1 --> j3", text)
+
+
+class UnknownNeedsTests(FlowCase):
+    def test_a_job_that_needs_a_job_that_does_not_exist_says_so(self):
+        head = "on: push\njobs:\n  a:\n    needs: ghost\n    runs-on: x\n    steps: []\n"
+
+        text = render_diagram(self.compare({}, {"w.yml": head})[0])
+
+        self.assertIn("<b>a</b><br/>0 steps<br/>new, needs unknown job", text)
+        self.assertIn("t0 --> j1", text)
+
+    def test_the_words_are_also_in_the_title_of_a_job_drawn_with_its_steps(self):
+        base = "on: push\njobs:\n  a:\n    needs: ghost\n    steps: [{run: a}]\n"
+        head = base.replace("{run: a}", "{run: a}, {run: b}")
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertIn("needs unknown job", text.split("subgraph")[1].splitlines()[0])
+
+    def test_a_job_whose_needs_all_exist_has_no_such_words(self):
+        head = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a}\n"
+
+        self.assertNotIn("unknown", render_diagram(self.compare({}, {"w.yml": head})[0]))
+
+
+class RemovedJobNeedsTests(FlowCase):
+    def edges(self, text: str) -> list[str]:
+        return [line.strip() for line in text.splitlines() if "->" in line]
+
+    def test_a_job_that_still_needs_a_job_removed_since_has_no_edge_from_it(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  b: {needs: a, runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertEqual(self.edges(text), ["t0 -.-> j1", "t0 --> j2"])
+        self.assertIn(
+            "<b>b</b><br/>1 step<br/>needs unknown job", text.replace("0 steps", "1 step")
+        )
+
+    def test_a_removed_job_keeps_its_needs_on_other_removed_jobs(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  c: {runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertIn("j2 -.-> j3", self.edges(text))
+        self.assertNotIn("unknown", text.split("<b>b</b>")[1].splitlines()[0])
+
+    def test_a_removed_job_may_need_a_job_that_is_still_there(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  a: {runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertIn("j1 -.-> j2", self.edges(text))
+        self.assertNotIn("unknown", text)
+
+
+class TriggerTextTests(FlowCase):
+    def test_branches_written_as_plain_text_are_shown(self):
+        head = "on: {push: {branches: main}}\njobs:\n  a: {runs-on: x}\n"
+
+        self.assertIn('t0(["push: main"])', render_diagram(self.compare({}, {"w.yml": head})[0]))
+
+    def test_tags_written_as_plain_text_are_shown(self):
+        head = "on: {push: {tags: 'v*'}}\njobs:\n  a: {runs-on: x}\n"
+
+        self.assertIn("push: tags v#42;", render_diagram(self.compare({}, {"w.yml": head})[0]))
 
 
 class HostileTextTests(FlowCase):
