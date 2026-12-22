@@ -20,8 +20,8 @@ reusable workflows) and generate a static reference site. Package `actions_atlas
 - CI runs on PRs to `main` and `epic/**`; the engine work goes through `epic/engine`, merged to `main`
   at the end.
 - The version comes from git tags (hatch-vcs); never write it in a file.
-- The release type is the PR title prefix: `[MINOR]`, `[PATCH]` or `[NONE]`. `[MAJOR]` is rejected by
-  the title pattern on purpose; keep the pattern equal in `pr.yml` and `title-recheck.yml`.
+- The release type is the PR title prefix: `[MAJOR]`, `[MINOR]`, `[PATCH]` or `[NONE]`. The project stays
+  on 0.x until the owner decides on 1.0.0: never open a `[MAJOR]` PR without being asked.
 - Third-party actions, if ever needed, are pinned by commit SHA with the version in a comment;
   `actions/*` and `Kings-Platform/*` use the tag.
 - Comments explain only a non-obvious technical why.

@@ -19,5 +19,3 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
     with:
       workflow: pr.yml
-      # Must be the pattern of the `PR title` step in pr.yml.
-      pattern: '^(\[[A-Z][A-Z0-9]*-\d+\])?\[(?P<type>MINOR|PATCH|NONE)\]\s+\S'
