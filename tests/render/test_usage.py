@@ -95,7 +95,7 @@ class UsageSnippetTests(SiteCase):
         site = self.build(
             {
                 "actions/build/action.yml": "name: b\nruns: {using: composite, steps: []}\n"
-                "inputs: {a: {required: true, type: boolean}, b: {default: x}, c: {}, d: {required: true}}\n",
+                "inputs: {a: {required: true, type: boolean}, b: {default: x}, c: {}, d: {required: true}, n: {required: true, type: number}}\n",
                 ".github/workflows/ci.yml": "on:\n  workflow_call:\n    secrets: {tok: {required: true}, opt: {}}\n"
                 "permissions: {contents: read}\njobs:\n  j: {runs-on: ubuntu-latest, steps: []}\n",
             },
@@ -113,6 +113,7 @@ class UsageSnippetTests(SiteCase):
         text = self.snippet("actions/build.html")
 
         self.assertIn("a: false  # required", text)
+        self.assertIn("n: 0  # required", text)
         self.assertIn('d: ""  # required', text)
 
     def test_optional_inputs_are_commented_with_their_default(self):

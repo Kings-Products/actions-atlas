@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .._yaml import ParseError, load_yaml
 
 _COMMENT = "# "
 _BLOCK_INDENT = "  "
+# Characters that YAML does not allow raw in a text (DEL and the C1 controls) or that some
+# readers take as a line break (NEL, LINE SEPARATOR, PARAGRAPH SEPARATOR).
+_UNSAFE = re.compile("[\x7f-\x9f\u2028\u2029]")
 
 
 def entry_lines(
@@ -50,28 +54,37 @@ def _inline(value: Any) -> str:
         return str(value)
     if isinstance(value, str):
         return _quoted_if_needed(value, "k: {}", {"k": value})
-    return json.dumps(value, ensure_ascii=False)
+    return _json(value)
+
+
+def _json(value: Any) -> str:
+    """JSON text, which is also a YAML flow value, with the unsafe characters escaped."""
+    return _UNSAFE.sub(
+        lambda found: f"\\u{ord(found.group()):04x}", json.dumps(value, ensure_ascii=False)
+    )
 
 
 def _quoted_if_needed(text: str, document: str, expected: dict[str, str]) -> str:
     """The text as a plain scalar when `document` reads back as `expected`, else quoted."""
     if text == "":
         return '""'
+    if _UNSAFE.search(text):
+        return _json(text)
     single = "'" + text.replace("'", "''") + "'"
-    for candidate in (text, single, json.dumps(text, ensure_ascii=False)):
+    for candidate in (text, single, _json(text)):
         try:
             if load_yaml(document.format(candidate)) == expected:
                 return candidate
         except ParseError:
             continue
-    return json.dumps(text, ensure_ascii=False)
+    return _json(text)
 
 
 def _block(key: str, value: Any) -> list[str] | None:
     """A multi-line text as a literal block scalar, or None when it cannot be one."""
     if not isinstance(value, str) or "\n" not in value:
         return None
-    if any(ord(c) < 32 and c not in "\n\t" for c in value) or "\x7f" in value:
+    if any(ord(c) < 32 and c not in "\n\t" for c in value) or _UNSAFE.search(value):
         return None
     body = value.rstrip("\n")
     if not body.strip():

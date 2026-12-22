@@ -8,6 +8,64 @@ def uncomment(lines: list[str]) -> str:
     return "\n".join(line.replace("# ", "", 1).replace("#", "", 1) for line in lines)
 
 
+class UnsafeCharacterTests(unittest.TestCase):
+    def test_delete_next_line_and_line_separators_are_escaped_and_read_back(self):
+        for char in ("\x7f", "\x85", "\x9f", "\u2028", "\u2029"):
+            with self.subTest(char=repr(char)):
+                value = f"a{char}b"
+
+                lines = entry_lines("k", value, 0)
+
+                self.assertNotIn(char, "".join(lines))
+                self.assertEqual(load_yaml("\n".join(lines) + "\n"), {"k": value})
+
+    def test_multi_line_text_with_such_a_character_is_not_a_block_and_reads_back(self):
+        for char in ("\x7f", "\x85", "\u2028"):
+            with self.subTest(char=repr(char)):
+                value = f"one\n{char}two"
+
+                lines = entry_lines("k", value, 0)
+
+                self.assertEqual(len(lines), 1)
+                self.assertNotIn(char, lines[0])
+                self.assertEqual(load_yaml(lines[0] + "\n"), {"k": value})
+
+    def test_a_list_with_such_a_character_is_escaped_too(self):
+        lines = entry_lines("k", ["a\x85"], 0)
+
+        self.assertNotIn("\x85", lines[0])
+        self.assertEqual(load_yaml(lines[0] + "\n"), {"k": ["a\x85"]})
+
+    def test_a_key_with_such_a_character_is_escaped(self):
+        lines = entry_lines("a\u2028b", "v", 0)
+
+        self.assertNotIn("\u2028", lines[0])
+        self.assertEqual(load_yaml(lines[0] + "\n"), {"a\u2028b": "v"})
+
+
+class BlockHeaderTests(unittest.TestCase):
+    def test_text_that_starts_with_spaces_declares_its_indentation(self):
+        value = "  indented\nplain\n"
+
+        lines = entry_lines("k", value, 0)
+
+        self.assertEqual(lines[0], "k: |2")
+        self.assertEqual(load_yaml("\n".join(lines) + "\n"), {"k": value})
+
+    def test_text_that_starts_with_a_tab_declares_its_indentation(self):
+        value = "\ttabbed\nplain\n"
+
+        lines = entry_lines("k", value, 0)
+
+        self.assertEqual(lines[0], "k: |2")
+        self.assertEqual(load_yaml("\n".join(lines) + "\n"), {"k": value})
+
+    def test_a_control_character_in_multi_line_text_gives_a_quoted_line(self):
+        lines = entry_lines("k", "a\x01\nb", 0)
+
+        self.assertEqual(lines, ['k: "a\\u0001\\nb"'])
+
+
 class PlainValueTests(unittest.TestCase):
     def test_text_that_reads_back_unchanged_stays_plain(self):
         self.assertEqual(entry_lines("name", "fast", 4), ["    name: fast"])
