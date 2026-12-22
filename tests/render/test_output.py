@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -381,3 +382,122 @@ class OutputFolderTests(SiteCase):
             self.render()
 
         self.assertEqual(self.snapshot(self.out), before)
+
+    ACTION = "name: a\nruns: {using: composite, steps: []}\n"
+
+    def move(self, before: str, after: str) -> None:
+        """Rename an action folder of the repository and read the model again."""
+        (self.root / "actions" / after).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / "actions" / before).rename(self.root / "actions" / after)
+        self.model = self.read(repository="acme/tools")
+
+    def names(self, folder: Path) -> list[str]:
+        return sorted(p.name for p in folder.iterdir())
+
+    def ignores_case(self) -> bool:
+        probe = self.out.parent / "CaseProbe"
+        probe.write_text("x", encoding="utf-8")
+        return (self.out.parent / "caseprobe").exists()
+
+    def test_a_rebuild_does_not_write_through_a_hard_link_to_a_page(self):
+        self.render()
+        snapshot = self.out.parent / "snapshot"
+        snapshot.mkdir()
+        for path in self.out.rglob("*"):
+            target = snapshot / path.relative_to(self.out)
+            if path.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                os.link(path, target)
+        before = self.snapshot(snapshot)
+
+        self.render(ref="v9")
+
+        self.assertEqual(self.snapshot(snapshot), before)
+        self.assertIn(b"@v9", (self.out / "actions" / "build.html").read_bytes())
+
+    def test_a_listed_file_that_is_read_only_is_replaced(self):
+        self.render()
+        page = self.out / "index.html"
+        page.chmod(0o444)
+        self.addCleanup(page.chmod, 0o644)
+
+        self.render(ref="v9")
+
+        self.assertIn(b"v9", (self.out / "actions" / "build.html").read_bytes())
+
+    def test_a_copy_that_fails_leaves_no_temporary_file_behind(self):
+        real = shutil.copyfile
+
+        def fail_after_writing(source, target):
+            real(source, target)
+            raise OSError("disk full")
+
+        with (
+            mock.patch("shutil.copyfile", side_effect=fail_after_writing),
+            self.assertRaises(OSError),
+        ):
+            self.render()
+
+        leftovers = [p.name for p in self.out.rglob("*") if p.name.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
+
+    def test_a_new_path_that_is_the_same_file_as_a_listed_one_counts_as_listed(self):
+        (self.root / "actions" / "aaa").mkdir()
+        (self.root / "actions" / "aaa" / "action.yml").write_text(self.ACTION, encoding="utf-8")
+        self.model = self.read(repository="acme/tools")
+        self.render()
+        self.move("aaa", "bbb")
+        os.link(self.out / "actions" / "aaa.html", self.out / "actions" / "bbb.html")
+
+        self.render()
+
+        self.assertIn("bbb.html", self.names(self.out / "actions"))
+        self.assertNotIn("aaa.html", self.names(self.out / "actions"))
+        self.assertIn("bbb.html", [Path(n).name for n in self.listed()])
+
+    def test_renaming_an_action_to_other_letter_case_keeps_the_page_in_the_new_spelling(self):
+        if not self.ignores_case():
+            self.skipTest("the disk tells letter case apart")
+        (self.root / "actions" / "Foo").mkdir()
+        (self.root / "actions" / "Foo" / "action.yml").write_text(self.ACTION, encoding="utf-8")
+        self.model = self.read(repository="acme/tools")
+        self.render()
+        self.move("Foo", "foo-tmp")
+        self.move("foo-tmp", "foo")
+
+        self.render()
+
+        pages = self.names(self.out / "actions")
+        self.assertIn("foo.html", pages)
+        self.assertNotIn("Foo.html", pages)
+        self.assertIn("actions/foo.html", self.listed())
+        self.assertTrue((self.out / "actions" / "foo.html").read_text(encoding="utf-8"))
+
+    def test_renaming_a_folder_of_actions_to_other_letter_case_uses_the_new_spelling(self):
+        if not self.ignores_case():
+            self.skipTest("the disk tells letter case apart")
+        self.move("git", "Git")
+        self.render()
+        self.move("Git", "git-tmp")
+        self.move("git-tmp", "git")
+
+        self.render()
+
+        listing = self.names(self.out / "actions")
+        self.assertIn("git", listing)
+        self.assertNotIn("Git", listing)
+        self.assertEqual(self.names(self.out / "actions" / "git"), ["tag.html", "untag.html"])
+
+    def test_the_final_manifest_equals_the_files_on_disk_after_a_page_is_dropped(self):
+        self.render()
+        self.drop("image")
+
+        self.render()
+
+        on_disk = sorted(
+            p.relative_to(self.out).as_posix()
+            for p in self.out.rglob("*")
+            if p.is_file() and p.name != MANIFEST_NAME
+        )
+        self.assertEqual(self.listed(), on_disk)

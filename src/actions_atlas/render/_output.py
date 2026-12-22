@@ -8,6 +8,7 @@ the repository's own files, are never at risk.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -81,16 +82,65 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
     new_files = sorted(
         path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()
     )
+    stale = tuple(name for name in previous if name not in new_files)
+    spelled_differently = _same_file_names(folder, stale, new_files)
     for name in new_files:
-        _check_destination(folder, name, name in previous)
+        _check_destination(folder, name, name in previous or name in spelled_differently)
     folder.mkdir(parents=True, exist_ok=True)
     _write_manifest(folder, sorted({*previous, *new_files}))
+    # On a disk that ignores case, the old spelling of a renamed page is the new page itself:
+    # removing it first lets the new spelling be the one that is written.
+    _remove(folder, tuple(spelled_differently.values()))
     for name in new_files:
         target = folder.joinpath(*PurePosixPath(name).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(staged / name, target)
-    _remove(folder, tuple(name for name in previous if name not in new_files))
+        _replace_file(staged / name, target)
+    written = {_identity(folder.joinpath(*PurePosixPath(name).parts)) for name in new_files}
+    _remove(folder, tuple(name for name in stale if _identity(_path(folder, name)) not in written))
     _write_manifest(folder, new_files)
+
+
+def _path(folder: Path, name: str) -> Path:
+    return folder.joinpath(*PurePosixPath(name).parts)
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    """Device and inode of a file (a link itself, not its target), or None when it is missing."""
+    try:
+        status = path.lstat()
+    except OSError:
+        return None
+    return (status.st_dev, status.st_ino)
+
+
+def _same_file_names(folder: Path, stale: tuple[str, ...], new_files: list[str]) -> dict[str, str]:
+    """New paths that already exist as the same file as a stale listed one, by the stale name.
+
+    This is what a rename that only changes letter case looks like on a disk that ignores case.
+    """
+    stale_by_file = {}
+    for name in stale:
+        identity = _identity(_path(folder, name))
+        if identity is not None and not _path(folder, name).is_symlink():
+            stale_by_file[identity] = name
+    found = {}
+    for name in new_files:
+        target = _path(folder, name)
+        identity = _identity(target)
+        if identity in stale_by_file and not target.is_symlink():
+            found[name] = stale_by_file[identity]
+    return found
+
+
+def _replace_file(source: Path, target: Path) -> None:
+    """Write `source` to `target` through a new file, so a hard link to the old one is untouched."""
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        temporary.unlink(missing_ok=True)
+        shutil.copyfile(source, temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _contains(folder: Path, path: Path) -> bool:
