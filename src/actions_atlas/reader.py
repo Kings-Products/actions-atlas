@@ -6,7 +6,7 @@ from . import _gitinfo
 from ._discovery import discover
 from ._handoffs import Engine, ScanError
 from ._references import Resolver, build_used_by
-from ._rules import Rule, find_config, load_rules
+from ._rules import Rule, bind_actions, find_config, load_config
 from .model import Action, Model, Skipped, SkippedKind, Workflow
 
 
@@ -23,12 +23,18 @@ def read_repository(root: Path, repository: str | None = None, config: Path | No
         The model. A file that cannot be read is listed in `skipped` and never fails the run.
 
     Raises:
-        ConfigError: The config file is invalid.
+        ConfigError: The config file is invalid, or a rule names an action that does not exist or
+            is ambiguous.
     """
     root = root.resolve()
-    found = discover(root)
+    settings = load_config(config or find_config(root))
+    found = discover(root, settings.exclude)
     repository = repository or _gitinfo.repository_name(root)
-    rules = load_rules(config or find_config(root))
+    rules = bind_actions(
+        settings.rules,
+        found.actions,
+        (item.path for item in found.skipped if item.kind is SkippedKind.ACTION),
+    )
     workflows, skipped = dict(found.workflows), list(found.skipped)
     resolver = _attach_handoffs(found.actions, workflows, skipped, repository, rules)
     return Model(
@@ -56,7 +62,7 @@ def _attach_handoffs(
     """
     while True:
         resolver = Resolver(repository, _action_dirs(actions), set(workflows))
-        engine = Engine(actions, workflows, resolver, rules)
+        engine = Engine(actions, workflows, resolver, rules, repository)
         try:
             for key, workflow in workflows.items():
                 workflow.handoffs = engine.handoffs(key)

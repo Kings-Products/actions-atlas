@@ -21,33 +21,17 @@ from actions_atlas import (
 
 
 class EnumTests(unittest.TestCase):
-    def test_runner_os_values_are_the_names_in_the_json(self):
-        self.assertEqual(
-            [member.value for member in RunnerOs],
-            ["linux", "windows", "macos", "expression", "none", "unknown"],
-        )
+    def test_the_enum_values_are_the_text_other_tools_read_in_the_json(self):
+        contract = {
+            RunnerOs: ["linux", "windows", "macos", "expression", "none", "unknown"],
+            ActionType: ["composite", "docker", "node", "unknown"],
+            HandoffKind: ["run-artifact", "release-asset", "pages"],
+            Role: ["exit", "entry"],
+            SkippedKind: ["action", "workflow"],
+            RefKind: ["action", "workflow"],
+        }
 
-    def test_action_type_values_are_the_names_in_the_json(self):
-        self.assertEqual(
-            [member.value for member in ActionType], ["composite", "docker", "node", "unknown"]
-        )
-
-    def test_handoff_kind_values_are_the_names_in_the_json(self):
-        self.assertEqual(
-            [member.value for member in HandoffKind], ["run-artifact", "release-asset", "pages"]
-        )
-
-    def test_role_values_are_the_names_in_the_json(self):
-        self.assertEqual([member.value for member in Role], ["exit", "entry"])
-
-    def test_skipped_kind_values_are_the_names_in_the_json(self):
-        self.assertEqual([member.value for member in SkippedKind], ["action", "workflow"])
-
-    def test_ref_kind_values_are_the_names_in_the_json(self):
-        self.assertEqual([member.value for member in RefKind], ["action", "workflow"])
-
-    def test_a_member_equals_its_text(self):
-        self.assertEqual(RunnerOs.LINUX, "linux")
+        self.assertEqual({kind: [member.value for member in kind] for kind in contract}, contract)
 
 
 class HandoffTests(unittest.TestCase):
@@ -57,6 +41,20 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(
             edge.to_dict(), {"from": "build", "to": "test", "files": ["bin"], "values": ["sha"]}
         )
+
+    def test_an_edge_is_dumped_with_uncertain_only_when_it_is(self):
+        certain = Edge("a", "b", ("x",), ())
+        guessed = Edge("a", "b", ("x",), (), True)
+
+        self.assertNotIn("uncertain", certain.to_dict())
+        self.assertIs(guessed.to_dict()["uncertain"], True)
+
+    def test_a_handoff_is_dumped_with_uncertain_last_and_only_when_it_is(self):
+        certain = Handoff("a", HandoffKind.RUN_ARTIFACT, "r", "step", "always()")
+        guessed = Handoff("a", HandoffKind.RUN_ARTIFACT, "r", "step", "always()", True)
+
+        self.assertNotIn("uncertain", certain.to_dict())
+        self.assertEqual(list(guessed.to_dict()), ["job", "kind", "name", "via", "if", "uncertain"])
 
     def test_a_handoff_without_a_condition_has_no_if(self):
         row = Handoff("a", HandoffKind.PAGES, "site", "step")

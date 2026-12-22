@@ -9,7 +9,7 @@
 
 {% macro flow_item(item) %}
 <li>
-  <span class="who">{{ item.who }}</span>
+  <span class="who">{{ item.who }}{% if item.possible %} <span class="mk possible">possible</span>{% endif %}</span>
   {% for part in item.parts %}
   {{ icon(part.icon) }}<span{% if part.mono %} class="mono"{% endif %}>{{ part.text }}</span>
   {% endfor %}

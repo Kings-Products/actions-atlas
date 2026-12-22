@@ -451,6 +451,7 @@ class FlowItem:
     parts: tuple[FlowPart, ...]
     via: Markup | None = None
     condition: str | None = None
+    possible: bool = False
 
 
 @dataclass(frozen=True)
@@ -501,6 +502,8 @@ class Terminal:
     kind_label: str
     icon: str
     name: str
+    possible: str = ""
+    """What the file may do when it is only a possibility, such as "may be kept in the run"."""
 
 
 @dataclass(frozen=True)

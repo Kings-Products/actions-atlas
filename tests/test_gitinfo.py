@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -150,6 +151,54 @@ class GitFactsTests(unittest.TestCase):
         git(self.repo, "remote", "add", "origin", "https://github.com/own/repo.git")
 
         self.assertEqual(gitinfo.repository_name(self.repo), "own/repo")
+
+    def test_every_call_switches_off_the_config_that_can_run_programs(self):
+        git(self.repo, "init", "-q")
+        calls = []
+        real = subprocess.run
+
+        def spy(command, **options):
+            calls.append(command)
+            return real(command, **options)
+
+        with mock.patch("subprocess.run", side_effect=spy):
+            gitinfo.repository_name(self.repo)
+            gitinfo.commit_sha(self.repo)
+            gitinfo.latest_version(self.repo)
+            gitinfo.default_branch(self.repo)
+            gitinfo.tag_names(self.repo)
+            gitinfo.remote_host(self.repo)
+
+        self.assertEqual(len(calls), 6)
+        for command in calls:
+            self.assertEqual(command[:2], ["git", "--no-optional-locks"])
+            self.assertIn("core.fsmonitor=false", command)
+            self.assertIn(f"core.hooksPath={os.devnull}", command)
+
+    def test_a_partial_clone_missing_its_commit_runs_no_program_of_its_config(self):
+        git(self.repo, "init", "-q")
+        self.commit()
+        git(self.repo, "tag", "1.0.0")
+        sha = gitinfo.commit_sha(self.repo) or ""
+        marker = self.repo / "ran"
+        script = self.repo / "ssh.sh"
+        script.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+        script.chmod(0o755)
+        for key, value in (
+            ("core.repositoryformatversion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", "ssh://host/repo"),
+            ("core.sshCommand", str(script)),
+        ):
+            git(self.repo, "config", key, value)
+        (self.repo / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+
+        gitinfo.latest_version(self.repo)
+        gitinfo.commit_sha(self.repo)
+        gitinfo.repository_name(self.repo)
+
+        self.assertFalse(marker.exists())
 
     def test_the_remote_host_comes_from_the_origin_remote(self):
         git(self.repo, "init", "-q")

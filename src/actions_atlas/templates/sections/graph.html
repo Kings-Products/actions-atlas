@@ -10,7 +10,7 @@
       {% if item.kind == 'swatch' %}
       <span class="item"><span class="swatch{{ ' os-' ~ item.os_class if item.os_class else '' }}">{{ icon(item.icon) }}</span>{{ item.label }}</span>
       {% elif item.kind == 'mark' %}
-      <span class="item"><span class="mk">{{ item.mark }}</span>{{ item.label }}</span>
+      <span class="item"><span class="mk{{ ' possible' if item.mark == 'possible' else '' }}">{{ item.mark }}</span>{{ item.label }}</span>
       {% elif item.kind == 'line' %}
       <span class="item"><svg class="lsample" viewBox="0 0 28 8" width="28" height="8" aria-hidden="true"><path d="M1 4H27"{% if item.line == 'dashed' %} stroke-dasharray="4 3"{% elif item.line == 'dotted' %} stroke-dasharray="1.5 3"{% endif %}/></svg>{{ item.label }}</span>
       {% else %}
@@ -37,7 +37,7 @@
           {% if column.terminals %}
           <div class="gcol gterms">
             {% for term in column.terminals %}
-            <button type="button" class="term term-{{ term.side }}" data-side="{{ term.side }}" data-i="{{ term.index }}" data-job="{{ term.job }}" aria-haspopup="dialog" aria-label="{{ term.kind_label }}: {{ term.name }}" title="{{ term.kind_label }}: {{ term.name }}"><span class="term-k">{{ icon(term.icon) }}{{ term.kind_label }}</span><span class="term-n">{{ term.name }}</span></button>
+            <button type="button" class="term term-{{ term.side }}" data-side="{{ term.side }}" data-i="{{ term.index }}" data-job="{{ term.job }}" aria-haspopup="dialog" aria-label="{{ term.kind_label }}: {{ term.name }}{% if term.possible %} ({{ term.possible }}){% endif %}" title="{{ term.kind_label }}: {{ term.name }}{% if term.possible %} ({{ term.possible }}){% endif %}"><span class="term-k">{{ icon(term.icon) }}{{ term.kind_label }}{% if term.possible %}<span class="mk possible">possible</span>{% endif %}</span><span class="term-n">{{ term.name }}</span></button>
             {% endfor %}
           </div>
           {% else %}

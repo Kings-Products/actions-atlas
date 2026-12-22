@@ -20,7 +20,9 @@ WRITE_ERROR_EXIT_CODE = 1
 
 GITHUB_HOST = "github.com"
 
-_REPOSITORY_NAME = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
+# An owner starts with a letter or digit (underscores appear in managed-user accounts); a repository
+# may use dots but is never `.` or `..`.
+_REPOSITORY_NAME = re.compile(r"[A-Za-z0-9][\w-]*/(?!\.{1,2}$)[\w.-]+", re.ASCII)
 
 
 def repository_name(text: str) -> str:
@@ -59,7 +61,9 @@ def _add_read_arguments(parser: argparse.ArgumentParser) -> None:
         help="own repository, to recognise its references (default: origin remote)",
     )
     parser.add_argument(
-        "--config", type=Path, help="handoff rules file (default: actions-atlas.yml in the repo)"
+        "--config",
+        type=Path,
+        help="config file with handoff rules and exclude (default: actions-atlas.yml in the repo)",
     )
 
 

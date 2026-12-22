@@ -44,6 +44,7 @@ LANE_HEIGHT = MARKER_SIZE + 4
 LANE_FIRST = MARKER_SIZE // 2 + 2
 TERMINAL_LANE_HEIGHT = 14
 BASE_PADDING = 12
+POSSIBLE_MARK = "possible"
 _KIND_ICON = {
     HandoffKind.RUN_ARTIFACT: "box",
     HandoffKind.RELEASE_ASSET: "tag",
@@ -59,6 +60,12 @@ _KIND_DESTINATION = {
     HandoffKind.RELEASE_ASSET: "attached to a release",
     HandoffKind.PAGES: "GitHub Pages",
 }
+_MAY_LEAVE = {
+    HandoffKind.RUN_ARTIFACT: "may be kept in the run",
+    HandoffKind.RELEASE_ASSET: "may be attached to a release",
+    HandoffKind.PAGES: "may be published to GitHub Pages",
+}
+_MAY_ENTER = "may come from outside the run"
 _OS_LEGEND = (
     ("linux", "Linux", "linux"),
     ("windows", "Windows", "windows"),
@@ -66,6 +73,29 @@ _OS_LEGEND = (
     ("expr", "Expression", "variable"),
     ("call", "Calls a workflow", "workflow"),
 )
+
+
+def shown_handoffs(handoffs: Handoffs) -> Handoffs:
+    """The handoffs to draw: an uncertain exit whose artifact an edge already carries is dropped.
+
+    The edge says where the file goes; the exit only repeated that it might not be taken.
+    """
+    carried = {(edge.producer, name) for edge in handoffs.edges for name in edge.files}
+    exits = [
+        row
+        for row in handoffs.exits
+        if not (
+            row.uncertain
+            and row.kind == HandoffKind.RUN_ARTIFACT
+            and (row.job, row.name) in carried
+        )
+    ]
+    return Handoffs(handoffs.edges, exits, handoffs.entries)
+
+
+def may_leave(kind: str) -> str:
+    """What a file that only may leave the run does, spelt out."""
+    return _MAY_LEAVE.get(kind, f"may leave as {kind}")
 
 
 def kind_icon(kind: str) -> str:
@@ -185,25 +215,32 @@ def _flow_lists(
             [FlowPart("file", f) for f in edge.files] + [FlowPart("value", v) for v in edge.values]
         )
         if edge.consumer == job_id and parts:
-            receives.append(FlowItem(f"from {edge.producer}", parts))
+            receives.append(FlowItem(f"from {edge.producer}", parts, possible=edge.uncertain))
         if edge.producer == job_id and parts:
-            passes_on.append(FlowItem(f"to {edge.consumer}", parts))
+            passes_on.append(FlowItem(f"to {edge.consumer}", parts, possible=edge.uncertain))
     for entry in (e for e in handoffs.entries if e.job == job_id):
         receives.append(
             FlowItem(
-                f"from outside · {kind_label(entry.kind)}",
+                f"{'may come from outside' if entry.uncertain else 'from outside'}"
+                f" · {kind_label(entry.kind)}",
                 (FlowPart(kind_icon(entry.kind), entry.name, mono=False),),
                 via=via_html(ctx, links, entry.via),
+                possible=entry.uncertain,
             )
         )
     for leaving in (e for e in handoffs.exits if e.job == job_id):
-        where = _KIND_DESTINATION.get(leaving.kind, leaving.kind)
+        where = (
+            may_leave(leaving.kind)
+            if leaving.uncertain
+            else _KIND_DESTINATION.get(leaving.kind, leaving.kind)
+        )
         passes_on.append(
             FlowItem(
                 f"out · {where}",
                 (FlowPart(kind_icon(leaving.kind), leaving.name),),
                 via=via_html(ctx, links, leaving.via),
                 condition=leaving.condition,
+                possible=leaving.uncertain,
             )
         )
     return FlowLists(tuple(receives), tuple(passes_on)) if receives or passes_on else None
@@ -271,8 +308,13 @@ def _job_card(ctx: SiteContext, links: PageLinks, layout: _Layout, job_id: str) 
 
 
 def _terminals(side: TerminalSide, items: list[Handoff]) -> tuple[Terminal, ...]:
+    def possible(item: Handoff) -> str:
+        if not item.uncertain:
+            return ""
+        return _MAY_ENTER if side is TerminalSide.IN else may_leave(item.kind)
+
     return tuple(
-        Terminal(side, i, t.job, kind_label(t.kind), kind_icon(t.kind), t.name)
+        Terminal(side, i, t.job, kind_label(t.kind), kind_icon(t.kind), t.name, possible(t))
         for i, t in enumerate(items)
     )
 
@@ -311,7 +353,27 @@ def _legend(
         items.append(LegendItem(LegendKind.LINE, "leaves the workflow", line=LineStyle.DASHED))
     kinds = list(dict.fromkeys(t.kind for t in [*handoffs.entries, *handoffs.exits]))
     items += [LegendItem(LegendKind.SWATCH, kind_label(k), icon=kind_icon(k)) for k in kinds]
+    if _possible_count(handoffs):
+        items.append(
+            LegendItem(
+                LegendKind.MARK,
+                "only a possibility: it depends on a value known when the workflow runs",
+                mark=POSSIBLE_MARK,
+            )
+        )
     return tuple(items)
+
+
+def _possible_edges(handoffs: Handoffs) -> int:
+    """How many edges that carry a file or a value rest on a guess."""
+    return sum(1 for edge in handoffs.edges if edge.uncertain and (edge.files or edge.values))
+
+
+def _possible_count(handoffs: Handoffs) -> int:
+    """How many edges, entries and exits to draw rest on a guess."""
+    return _possible_edges(handoffs) + sum(
+        1 for row in [*handoffs.entries, *handoffs.exits] if row.uncertain
+    )
 
 
 @dataclass(frozen=True)
@@ -325,6 +387,9 @@ class _Counts:
     skipped: int
     entries: int
     exits: int
+    possible_entries: int
+    possible_exits: int
+    possible_edges: int
 
 
 def _caption(single: bool, counts: _Counts) -> Markup:
@@ -346,10 +411,20 @@ def _caption(single: bool, counts: _Counts) -> Markup:
             )
         text += "."
     parts = []
-    if counts.entries:
-        parts.append(f"{plural(counts.entries, 'file')} from outside the run")
-    if counts.exits:
-        parts.append(f"{counts.exits} leaving the workflow")
+    sure_entries = counts.entries - counts.possible_entries
+    sure_exits = counts.exits - counts.possible_exits
+    if sure_entries:
+        parts.append(f"{plural(sure_entries, 'file')} from outside the run")
+    if counts.possible_entries:
+        parts.append(
+            f"{plural(counts.possible_entries, 'file')} that may come from outside the run"
+        )
+    if sure_exits:
+        parts.append(f"{sure_exits} leaving the workflow")
+    if counts.possible_exits:
+        parts.append(f"{counts.possible_exits} that may be kept in the run")
+    if counts.possible_edges:
+        parts.append(f"{plural(counts.possible_edges, 'hand-over')} that may not happen")
     if parts:
         summary = ", ".join(parts)
         text += Markup(" {}.").format(summary[0].upper() + summary[1:])
@@ -391,7 +466,7 @@ def geometry_css() -> str:
 def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: str) -> GraphBody:
     """The graph of a workflow that has at least one job."""
     workflow = ctx.model.workflows[workflow_key]
-    jobs, handoffs = workflow.jobs, workflow.handoffs
+    jobs, handoffs = workflow.jobs, shown_handoffs(workflow.handoffs)
     entries, exits = handoffs.entries, handoffs.exits
     single = len(jobs) == 1
     depth = column_depths(jobs)
@@ -436,6 +511,9 @@ def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: s
                 skipped,
                 len(entries),
                 len(exits),
+                sum(row.uncertain for row in entries),
+                sum(row.uncertain for row in exits),
+                _possible_edges(handoffs),
             ),
         ),
         geometry=geometry_css(),

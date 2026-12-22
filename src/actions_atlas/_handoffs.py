@@ -3,20 +3,35 @@
 Uploads and rule matches found inside local composite actions and inside local reusable workflows
 are attributed to the job that calls them. `${{ inputs.x }}` in those is resolved against the
 caller's `with`, then the input default; at the top level of a workflow it is left as written.
+
+A download takes an artifact only when it can run after the upload: the uploading job is one the
+downloading job waits for (through `needs`, directly or not), or it is the same job and the download
+comes later. A download that reads another run, repository or token scope takes none of this run's
+artifacts and is an entry instead.
 """
 
 import re
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from enum import Enum
 from typing import Any
 
-from ._artifact_names import names_match, pattern_matches
+from ._artifact_names import has_expression
+from ._flow import Download, Flow, Scan, Upload
+from ._names import (
+    NEEDS_OUTPUT,
+    PROPERTY,
+    make_opaque,
+    property_name,
+    readable,
+    scope_names,
+    to_str,
+)
 from ._references import Reference, Resolver
 from ._rules import Rule
 from .model import (
     Action,
     ActionType,
-    Edge,
     Handoff,
     HandoffKind,
     Handoffs,
@@ -28,10 +43,25 @@ from .model import (
 
 UPLOAD_ARTIFACT = "actions/upload-artifact"
 DOWNLOAD_ARTIFACT = "actions/download-artifact"
+MERGE_ARTIFACTS = "actions/upload-artifact/merge"
 DEFAULT_ARTIFACT_NAME = "artifact"
+DEFAULT_MERGED_NAME = "merged-artifacts"
+ANY_ARTIFACT = "*"
 STEP = "step"
 
-_INPUT_EXPRESSION = re.compile(r"\$\{\{\s*inputs\.([\w-]+)\s*\}\}")
+_INPUT_EXPRESSION = re.compile(rf"\$\{{\{{\s*inputs{PROPERTY}\s*\}}\}}", re.I)
+_THIS_RUN = re.compile(r"\$\{\{\s*github\.run_id\s*\}\}", re.I)
+_TRIGGERING_RUN = re.compile(r"\$\{\{\s*github\.event\.workflow_run\.id\s*\}\}", re.I)
+_THIS_REPOSITORY = re.compile(r"\$\{\{\s*github\.repository\s*\}\}", re.I)
+
+
+class Source(Enum):
+    """Which run a download reads."""
+
+    THIS_RUN = "this run"
+    OTHER_RUN = "another run or repository"
+    UNKNOWN = "decided at run time"
+
 
 Context = Mapping[str, str] | None
 """Values of the inputs in scope, by lower-case name; None at the top level of a workflow."""
@@ -51,55 +81,6 @@ class ScanError(Exception):
         """
         super().__init__(f"unexpected {type(error).__name__}: {error}")
         self.key = key
-
-
-@dataclass(frozen=True, slots=True)
-class _Download:
-    """A `download-artifact` step: one artifact by name, or those matching a pattern."""
-
-    name: str | None
-    pattern: str | None
-
-    def covers(self, artifact: str) -> bool:
-        """Tell whether the step can download an artifact; with neither field it takes them all.
-
-        An expression in either name stands for any text.
-        """
-        if self.name is not None:
-            return names_match(artifact, self.name)
-        return self.pattern is None or pattern_matches(artifact, self.pattern)
-
-
-@dataclass(slots=True)
-class _Scan:
-    """What one job uploads, downloads, sends out of the run and takes into it, in step order."""
-
-    job: str
-    uploads: list[str] = field(default_factory=list)
-    downloads: list[_Download] = field(default_factory=list)
-    exits: list[Handoff] = field(default_factory=list)
-    entries: list[Handoff] = field(default_factory=list)
-
-    def take_files(self, other: "_Scan") -> None:
-        """Add the uploads and downloads of a nested scan, each once.
-
-        Keeping repeats out stops nested actions that each use the next one twice from growing the
-        lists exponentially.
-        """
-        self.uploads += [name for name in other.uploads if name not in self.uploads]
-        self.downloads += [item for item in other.downloads if item not in self.downloads]
-
-    def take_rows(self, exits: list[Handoff], entries: list[Handoff], via: str | None) -> None:
-        """Add the rows of a nested scan as this job's own, each once; `via` replaces theirs."""
-        for found, kept in ((exits, self.exits), (entries, self.entries)):
-            for row in found:
-                moved = (
-                    replace(row, job=self.job)
-                    if via is None
-                    else replace(row, job=self.job, via=via)
-                )
-                if moved not in kept:
-                    kept.append(moved)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +105,7 @@ class Engine:
         workflows: Mapping[str, Workflow],
         resolver: Resolver,
         rules: tuple[Rule, ...],
+        repository: str | None,
     ) -> None:
         """Create an engine.
 
@@ -132,13 +114,16 @@ class Engine:
             workflows: The local workflows by key.
             resolver: Resolves a `uses` value to a local action or workflow.
             rules: The rules that mark steps as sending files out or bringing them in.
+            repository: `owner/name` of the repository being read, if known; a download from
+                another repository reads another run.
         """
         self._actions = actions
         self._workflows = workflows
         self._resolver = resolver
         self._rules = rules
-        self._memo: dict[tuple[str, tuple[tuple[str, str], ...] | None], dict[str, _Scan]] = {}
-        self._action_memo: dict[tuple[str, tuple[tuple[str, str], ...]], _Scan] = {}
+        self._repository = repository
+        self._memo: dict[tuple[str, tuple[tuple[str, str], ...] | None], dict[str, Scan]] = {}
+        self._action_memo: dict[tuple[str, tuple[tuple[str, str], ...]], Scan] = {}
 
     def handoffs(self, key: str) -> Handoffs:
         """Return the edges, exits and entries of the workflow with this key.
@@ -147,14 +132,13 @@ class Engine:
             ScanError: Something unexpected went wrong; its `key` names the workflow to blame.
         """
         scans = self._scan_workflow(key, None, (Reference(RefKind.WORKFLOW, key),))
-        exits, entries = _leaving(scans)
         try:
-            edges = _edges(self._workflows[key], scans)
+            flow = Flow(self._workflows[key], scans)
+            return _readable(Handoffs(flow.edges(), flow.exits(), flow.entries()))
         except Exception as error:
             raise ScanError(key, error) from error
-        return Handoffs(edges=edges, exits=exits, entries=entries)
 
-    def _scan_workflow(self, key: str, context: Context, stack: _Stack) -> dict[str, _Scan]:
+    def _scan_workflow(self, key: str, context: Context, stack: _Stack) -> dict[str, Scan]:
         """Scan every job of a workflow; the result depends only on the key and the inputs."""
         memo_key = (key, None if context is None else tuple(sorted(context.items())))
         if memo_key not in self._memo:
@@ -169,9 +153,9 @@ class Engine:
                 raise ScanError(key, error) from error
         return self._memo[memo_key]
 
-    def _scan_job(self, job_id: str, job: YamlMapping, context: Context, stack: _Stack) -> _Scan:
+    def _scan_job(self, job_id: str, job: YamlMapping, context: Context, stack: _Stack) -> Scan:
         """Scan the workflow a job calls, if any, then the job's own steps."""
-        scan = _Scan(job_id)
+        scan = Scan(job_id)
         target = self._resolver.resolve(job.get("uses"))
         if target and target.kind is RefKind.WORKFLOW and target not in stack:
             self._scan_called_workflow(target, job, context, (*stack, target), scan)
@@ -179,26 +163,44 @@ class Engine:
         return scan
 
     def _scan_called_workflow(
-        self, target: Reference, job: YamlMapping, context: Context, stack: _Stack, scan: _Scan
+        self, target: Reference, job: YamlMapping, context: Context, stack: _Stack, scan: Scan
     ) -> None:
         """Attribute what a called workflow sends and takes to the job that calls it."""
         called = self._workflows[target.key]
-        inputs = input_context(_workflow_inputs(called), job.get("with"), context)
+        given = input_context(_workflow_inputs(called), job.get("with"), context)
+        # A text the called workflow could misread (its own matrix or `env` meeting a reference of
+        # the caller's) goes in only after the names are read, so it stays `${{ inputs.x }}` there.
+        inputs = {
+            name: f"${{{{ inputs.{name} }}}}" if _misreadable(text) else text
+            for name, text in given.items()
+        }
         inner = self._scan_workflow(target.key, inputs, stack)
-        for nested in inner.values():
-            scan.take_files(nested)
-        exits, entries = _leaving(inner)
-        scan.take_rows(exits, entries, f"workflow {target.key}")
+
+        def rename(job_id: str, name: str) -> list[str]:
+            return [
+                resolve_inputs(make_opaque(text), given)
+                for text in scope_names(called, job_id, name)
+            ]
+
+        # Downloads first: a job of the called workflow cannot take what a sibling job of it uploads
+        # unless it waits for it, and the flow of the called workflow has already settled that.
+        for kind in (Download, Upload):
+            for nested in inner.values():
+                scan.take_files(nested, (kind,), same_workflow=False, rename=rename)
+        flow = Flow(called, inner)
+        scan.take_rows(
+            flow.exits(), flow.entries(), f"workflow {target.key}", rename, flow.guessed_exits()
+        )
 
     def _scan_steps(
-        self, steps: Any, context: Context, via: str | None, stack: _Stack, scan: _Scan
+        self, steps: Any, context: Context, via: str | None, stack: _Stack, scan: Scan
     ) -> None:
         """Scan a list of steps; `via` names the local action that holds them, if any."""
         for raw in steps if isinstance(steps, list) else []:
             if isinstance(raw, dict):
                 step = self._describe(raw)
                 where = via or STEP
-                _record_artifact(step, context, where, scan)
+                self._record_artifact(step, context, where, scan)
                 self._record_rule_matches(step, context, where, scan)
                 self._scan_local_action(step, context, stack, scan)
 
@@ -216,7 +218,51 @@ class Engine:
             else None,
         )
 
-    def _record_rule_matches(self, step: _Step, context: Context, where: str, scan: _Scan) -> None:
+    def _record_artifact(self, step: _Step, context: Context, where: str, scan: Scan) -> None:
+        """Note what an upload, a download or a merge step does with run artifacts."""
+        if step.external == UPLOAD_ARTIFACT:
+            name = _given(step, "name", context) or ""
+            # An input the caller left unset empties the name: the step is guarded by it and does
+            # not run. A step with no `name` at all uploads the default one.
+            if "name" not in step.given:
+                name = DEFAULT_ARTIFACT_NAME
+            _record_upload(step, name, where, scan)
+        elif step.external == MERGE_ARTIFACTS:
+            scan.add_file(Download(None, _given(step, "pattern", context) or ANY_ARTIFACT))
+            name = _given(step, "name", context) or DEFAULT_MERGED_NAME
+            _record_upload(step, name, where, scan)
+        elif step.external == DOWNLOAD_ARTIFACT:
+            source = self._download_source(step, context)
+            if source is Source.THIS_RUN:
+                scan.add_file(_download(step, context))
+            else:
+                scan.entries.append(
+                    _foreign_entry(step, context, where, scan.job, source is Source.UNKNOWN)
+                )
+
+    def _download_source(self, step: _Step, context: Context) -> Source:
+        """Tell which run a download reads: this one, another one, or one only known at run time.
+
+        The action reads `run-id` and `repository` only when it gets a `github-token`; without one
+        it takes the current run's artifacts whatever they say. A literal run id, the run that
+        triggered this one, or a literal other repository is certainly elsewhere; any other
+        expression may well be this run.
+        """
+        if not _given(step, "github-token", context):
+            return Source.THIS_RUN
+        run_id = _given(step, "run-id", context) or ""
+        repository = _given(step, "repository", context) or ""
+        own = self._repository is not None and repository.lower() == self._repository.lower()
+        if repository and not has_expression(repository) and not own:
+            return Source.OTHER_RUN
+        if run_id and (not has_expression(run_id) or _TRIGGERING_RUN.fullmatch(run_id)):
+            return Source.OTHER_RUN
+        unknown = (run_id and not _THIS_RUN.fullmatch(run_id)) or (
+            repository and not own and not _THIS_REPOSITORY.fullmatch(repository)
+        )
+        return Source.UNKNOWN if unknown else Source.THIS_RUN
+
+    def _record_rule_matches(self, step: _Step, context: Context, where: str, scan: Scan) -> None:
         """Add a row for each rule the step matches."""
         for rule in self._rules:
             if _matches(rule, step, context):
@@ -224,7 +270,7 @@ class Engine:
                 row = Handoff(scan.job, rule.kind, rule.name, via)
                 (scan.exits if rule.role is Role.EXIT else scan.entries).append(row)
 
-    def _scan_local_action(self, step: _Step, context: Context, stack: _Stack, scan: _Scan) -> None:
+    def _scan_local_action(self, step: _Step, context: Context, stack: _Stack, scan: Scan) -> None:
         """Scan the steps of the local composite action a step uses, unless that would recurse."""
         action = self._actions.get(step.local) if step.local else None
         if action is None or action.type is not ActionType.COMPOSITE:
@@ -234,33 +280,40 @@ class Engine:
             return
         inputs = input_context(action.inputs, step.given, context)
         inner = self._scan_action(reference.key, inputs, (*stack, reference))
-        scan.take_files(inner)
+        scan.take_files(inner, (Upload, Download), same_workflow=True)
         scan.take_rows(inner.exits, inner.entries, None)
 
-    def _scan_action(self, key: str, inputs: Mapping[str, str], stack: _Stack) -> _Scan:
+    def _scan_action(self, key: str, inputs: Mapping[str, str], stack: _Stack) -> Scan:
         """Scan a composite action's steps once per set of inputs; the rows carry no job."""
         memo_key = (key, tuple(sorted(inputs.items())))
         if memo_key not in self._action_memo:
-            scan = _Scan("")
+            scan = Scan("")
             self._scan_steps(self._actions[key].runs.get("steps"), inputs, key, stack, scan)
             self._action_memo[memo_key] = scan
         return self._action_memo[memo_key]
 
 
-def to_str(value: Any) -> str:
-    """Spell a YAML scalar the way GitHub expressions do: no value is empty, booleans lower-case."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
+def _misreadable(text: str) -> bool:
+    """Tell whether a caller's text holds a reference that means something else in the callee."""
+    return make_opaque(text) != text or bool(_INPUT_EXPRESSION.search(text))
+
+
+def _readable(found: Handoffs) -> Handoffs:
+    """Drop the marks that kept a called workflow's own expressions out of the caller's reach."""
+    return Handoffs(
+        edges=[replace(edge, files=tuple(map(readable, edge.files))) for edge in found.edges],
+        exits=[replace(row, name=readable(row.name)) for row in found.exits],
+        entries=[replace(row, name=readable(row.name)) for row in found.entries],
+    )
 
 
 def resolve_inputs(text: str, context: Context) -> str:
     """Replace `${{ inputs.x }}` with the value in scope; unknown inputs stay as written."""
     if context is None:
         return text
-    return _INPUT_EXPRESSION.sub(lambda m: context.get(m.group(1).lower(), m.group(0)), text)
+    return _INPUT_EXPRESSION.sub(
+        lambda found: context.get(property_name(found, 1), found.group(0)), text
+    )
 
 
 def input_context(specs: Any, given: Any, parent: Context) -> dict[str, str]:
@@ -284,44 +337,74 @@ def input_context(specs: Any, given: Any, parent: Context) -> dict[str, str]:
     return context
 
 
-def iter_strings(value: Any) -> Iterator[str]:
-    """Yield every string found anywhere inside nested mappings and lists."""
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from iter_strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from iter_strings(item)
+def _given(step: _Step, name: str, context: Context) -> str | None:
+    """Return a `with` input as resolved text, or None when it is not set or empty."""
+    if name not in step.given:
+        return None
+    return resolve_inputs(to_str(step.given[name]), context).strip() or None
 
 
-def _record_artifact(step: _Step, context: Context, where: str, scan: _Scan) -> None:
-    """Note what an upload or download step does with run artifacts."""
-    if step.external == UPLOAD_ARTIFACT:
-        name = resolve_inputs(to_str(step.given.get("name", DEFAULT_ARTIFACT_NAME)), context)
-        # An input the caller left unset empties the name: the step is guarded by it and does
-        # not run.
-        if name:
-            scan.uploads.append(name)
-            condition = step.body.get("if")
-            scan.exits.append(
-                Handoff(
-                    scan.job,
-                    HandoffKind.RUN_ARTIFACT,
-                    name,
-                    where,
-                    None if condition is None else to_str(condition),
-                )
-            )
-    elif step.external == DOWNLOAD_ARTIFACT:
-        name, pattern = step.given.get("name"), step.given.get("pattern")
-        scan.downloads.append(
-            _Download(
-                None if name is None else resolve_inputs(to_str(name), context),
-                None if pattern is None else resolve_inputs(to_str(pattern), context),
-            )
+def _record_upload(step: _Step, name: str, where: str, scan: Scan) -> None:
+    """Note an uploaded artifact: the file, the step id that can name it, and its exit."""
+    if not name:
+        return
+    scan.add_file(Upload(name))
+    step_id = step.body.get("id")
+    if isinstance(step_id, str):
+        scan.upload_ids.setdefault(step_id.lower(), name)
+    condition = step.body.get("if")
+    scan.exits.append(
+        Handoff(
+            scan.job,
+            HandoffKind.RUN_ARTIFACT,
+            name,
+            where,
+            None if condition is None else to_str(condition),
+            uncertain=has_expression(name),
         )
+    )
+
+
+def _download(step: _Step, context: Context) -> Download:
+    """Describe a download of this run by its inputs; `artifact-ids` is followed to job outputs."""
+    ids = _given(step, "artifact-ids", context)
+    if ids is not None:
+        return Download(None, None, _traced_ids(ids))
+    return Download(_given(step, "name", context), _given(step, "pattern", context))
+
+
+def _traced_ids(ids: str) -> tuple[tuple[str, str], ...]:
+    """Return the `(job, output)` pairs of the `needs.<job>.outputs.<x>` items of an id list.
+
+    An id that is a number or any other expression cannot be followed and is left out.
+    """
+    pairs = []
+    for item in ids.split(","):
+        found = NEEDS_OUTPUT.fullmatch(item.strip())
+        if found:
+            pairs.append((property_name(found, 1), property_name(found, 3)))
+    return tuple(pairs)
+
+
+def _foreign_entry(step: _Step, context: Context, where: str, job: str, uncertain: bool) -> Handoff:
+    """Return the entry for a download that brings in artifacts of another run."""
+    label = next(
+        (
+            text
+            for text in (_given(step, key, context) for key in ("name", "pattern", "artifact-ids"))
+            if text
+        ),
+        ANY_ARTIFACT,
+    )
+    condition = step.body.get("if")
+    return Handoff(
+        job,
+        HandoffKind.RUN_ARTIFACT,
+        label,
+        where,
+        None if condition is None else to_str(condition),
+        uncertain=uncertain,
+    )
 
 
 def _matches(rule: Rule, step: _Step, context: Context) -> bool:
@@ -338,89 +421,7 @@ def _matches(rule: Rule, step: _Step, context: Context) -> bool:
     return found
 
 
-def _is_consumed(artifact: str, downloads: list[_Download]) -> bool:
-    """Tell whether any download step takes the artifact."""
-    return any(download.covers(artifact) for download in downloads)
-
-
-def _leaving(scans: Mapping[str, _Scan]) -> tuple[list[Handoff], list[Handoff]]:
-    """Return the exits and entries of a whole workflow; an artifact a job downloads is no exit."""
-    downloads = [download for scan in scans.values() for download in scan.downloads]
-    exits: list[Handoff] = []
-    entries: list[Handoff] = []
-    for scan in scans.values():
-        for row in scan.exits:
-            consumed = row.kind == HandoffKind.RUN_ARTIFACT and _is_consumed(row.name, downloads)
-            if not consumed and row not in exits:
-                exits.append(row)
-        for row in scan.entries:
-            if row not in entries:
-                entries.append(row)
-    return exits, entries
-
-
-def _edges(workflow: Workflow, scans: Mapping[str, _Scan]) -> list[Edge]:
-    """Link each job to the jobs it depends on when it downloads their artifacts or reads outputs.
-
-    An artifact can come from any job the consumer waits for, directly or through others; only the
-    outputs of the jobs it lists in `needs` are readable.
-    """
-    edges = []
-    for job_id, job in workflow.jobs.items():
-        direct = set(_needs(job))
-        for producer in sorted(_ancestors(workflow, job_id)):
-            files = sorted(
-                {
-                    name
-                    for name in scans[producer].uploads
-                    if _is_consumed(name, scans[job_id].downloads)
-                }
-            )
-            values = _used_outputs(job, producer) if producer in direct else []
-            if files or values:
-                edges.append(Edge(producer, job_id, tuple(files), tuple(values)))
-    return edges
-
-
-def _ancestors(workflow: Workflow, job_id: str) -> set[str]:
-    """Return the jobs `job_id` waits for, through `needs` of any depth, except itself."""
-    found: set[str] = set()
-    pending = [job_id]
-    while pending:
-        for need in _needs(workflow.jobs[pending.pop()]):
-            if need in workflow.jobs and need not in found:
-                found.add(need)
-                pending.append(need)
-    found.discard(job_id)
-    return found
-
-
-def _needs(job: YamlMapping) -> list[str]:
-    """Return the sorted `needs` of a job, given as one name or a list; other items are ignored."""
-    needs = job.get("needs")
-    if isinstance(needs, str):
-        return [needs]
-    if isinstance(needs, list):
-        return sorted({item for item in needs if isinstance(item, str)})
-    return []
-
-
 def _workflow_inputs(workflow: Workflow) -> Any:
     """Return the inputs a reusable workflow declares under `on.workflow_call`."""
     call = workflow.on.get("workflow_call") if isinstance(workflow.on, dict) else None
     return call.get("inputs") if isinstance(call, dict) else None
-
-
-def _used_outputs(job: YamlMapping, need: str) -> list[str]:
-    """Return the sorted names of the outputs of job `need` that appear anywhere in `job`."""
-    name = re.escape(need)
-    pattern = re.compile(
-        rf"needs(?:\.{name}|\[\s*['\"]{name}['\"]\s*\])\.outputs"
-        r"(?:\.([\w-]+)|\[\s*['\"]([\w-]+)['\"]\s*\])"
-    )
-    found = {
-        match.group(1) or match.group(2)
-        for text in iter_strings(job)
-        for match in pattern.finditer(text)
-    }
-    return sorted(found)

@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from actions_atlas import (
+    ConfigError,
     Edge,
     Handoff,
     HandoffKind,
@@ -12,6 +13,42 @@ from actions_atlas import (
 )
 from actions_atlas._handoffs import Engine
 from helpers import FIXTURES, RepoCase
+
+
+class ExcludeConfigTests(RepoCase):
+    def test_the_exclude_list_of_the_config_replaces_the_default_folders(self):
+        model = self.read(
+            {
+                "actions-atlas.yml": "exclude: [build]\n",
+                "build/a/action.yml": "runs: {using: composite}\n",
+                "fixtures/b/action.yml": "runs: {using: composite}\n",
+            }
+        )
+
+        self.assertEqual(list(model.actions), ["fixtures/b"])
+
+
+class ActionRuleTests(RepoCase):
+    RULE = "handoffs:\n  - {action: %s, role: exit, kind: k, name: n}\n"
+
+    def test_a_rule_naming_an_action_that_cannot_be_read_does_not_fail_the_run(self):
+        model = self.read(
+            {
+                "actions-atlas.yml": self.RULE % "broken",
+                "broken/action.yml": "a: [\n",
+            }
+        )
+
+        self.assertEqual([item.path for item in model.skipped], ["broken/action.yml"])
+
+    def test_a_skipped_workflow_does_not_stand_for_an_action_a_rule_names(self):
+        with self.assertRaisesRegex(ConfigError, "matches no action"):
+            self.read(
+                {
+                    "actions-atlas.yml": self.RULE % ".github/workflows",
+                    ".github/workflows/w.yml": "a: [\n",
+                }
+            )
 
 
 class FullFixtureTests(unittest.TestCase):
@@ -106,7 +143,15 @@ class FullFixtureTests(unittest.TestCase):
 
         self.assertEqual(
             exits,
-            [Handoff("inner", "run-artifact", "${{ inputs.label }}", "workflow reusable")],
+            [
+                Handoff(
+                    "inner",
+                    "run-artifact",
+                    "${{ inputs.label }}",
+                    "workflow reusable",
+                    uncertain=True,
+                )
+            ],
         )
 
     def test_a_reusable_workflow_keeps_its_inputs_unresolved(self):

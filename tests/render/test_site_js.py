@@ -66,6 +66,22 @@ def _crossing_workflow() -> str:
     return "name: crossing\non: push\njobs:\n" + producers + consumers
 
 
+GUESS_WORKFLOW = """
+name: guess
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - {uses: actions/upload-artifact@v4, with: {name: "x-${{ steps.s.outputs.v }}", path: o}}
+      - {uses: actions/upload-artifact@v4, with: {name: "${{ matrix.t }}", path: o}}
+  b:
+    needs: a
+    runs-on: ubuntu-latest
+    steps:
+      - {uses: actions/download-artifact@v4, with: {name: "x-${{ github.sha }}"}}
+"""
+
 CATALOG = r"""
 const input = document.querySelector('.search-box input');
 const visible = () => [...document.querySelectorAll('.cat-row:not([hidden])')].map((r) => r.dataset.name);
@@ -142,6 +158,26 @@ out.popName = label ? label.textContent : null;
 out.popRole = pop.getAttribute('role');
 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 out.popClosed = pop.hidden;
+"""
+
+POSSIBLE = r"""
+const graph = document.querySelector('.jgraph');
+await wait(300);
+const figure = graph.closest('.graph-figure');
+const pop = figure.querySelector('.gpop');
+const mark = graph.querySelector('.hmark');
+out.markPossible = mark.classList.contains('possible');
+out.markLabel = mark.getAttribute('aria-label');
+mark.click();
+await wait(100);
+out.edgePopHeading = pop.querySelector('h3').textContent;
+out.edgePopNote = pop.textContent.includes('Only a possibility');
+document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+const term = graph.querySelector('.term');
+out.terminals = graph.querySelectorAll('.term').length;
+term.click();
+await wait(100);
+out.termPop = pop.textContent;
 """
 
 SIDEBAR = r"""
@@ -247,7 +283,11 @@ class BrowserSmokeTests(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls._tmp.cleanup)
         root = Path(cls._tmp.name) / "repo"
-        files = {**FULL_FILES, ".github/workflows/busy.yml": BUSY_WORKFLOW}
+        files = {
+            **FULL_FILES,
+            ".github/workflows/busy.yml": BUSY_WORKFLOW,
+            ".github/workflows/guess.yml": GUESS_WORKFLOW,
+        }
         files["actions/blk/action.yml"] = (
             "name: blk\ninputs:\n  script:\n    required: true\n    default: |\n"
             "      first\n      second\nruns: {using: composite, steps: []}\n"
@@ -437,6 +477,20 @@ class BrowserSmokeTests(unittest.TestCase):
         self.assertEqual(result["popRole"], "dialog")
         self.assertIn("passes to", result["popName"])
         self.assertTrue(result["popClosed"])
+
+    def test_a_possible_handoff_is_marked_on_its_marker_and_in_its_dialog(self):
+        result = self.run_script("workflows/guess.html", POSSIBLE)
+
+        self.assertTrue(result["markPossible"])
+        self.assertIn("may pass", result["markLabel"])
+        self.assertIn("may pass", result["edgePopHeading"])
+        self.assertTrue(result["edgePopNote"])
+
+    def test_a_possible_exit_says_so_in_its_dialog_and_the_carried_one_has_no_terminal(self):
+        result = self.run_script("workflows/guess.html", POSSIBLE)
+
+        self.assertEqual(result["terminals"], 1)
+        self.assertIn("May be kept in the run", result["termPop"])
 
     def test_the_sidebar_brings_the_current_page_into_view_when_the_scroll_is_lost(self):
         result = self.run_script(

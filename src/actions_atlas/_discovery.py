@@ -3,7 +3,7 @@
 import os
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -21,7 +21,9 @@ from .model import (
     YamlMapping,
 )
 
-EXCLUDED_DIRS = frozenset({".git", "node_modules", "__tests__", "fixtures", "testdata"})
+EXCLUDED_DIRS: tuple[str, ...] = ("node_modules", "__tests__", "fixtures", "testdata")
+"""Folders left out of the scan unless the config lists others."""
+ALWAYS_EXCLUDED = ".git"
 ACTION_FILE_NAMES = ("action.yml", "action.yaml")
 ACTION_ROOTS = (("actions",), (".github", "actions"))
 WORKFLOW_SUFFIXES = (".yml", ".yaml")
@@ -39,13 +41,19 @@ class Discovery:
     skipped: list[Skipped]
 
 
-def discover(root: Path) -> Discovery:
+def discover(root: Path, exclude: Sequence[str] = EXCLUDED_DIRS) -> Discovery:
     """Read every action and workflow file below `root`.
 
     A file that cannot be used does not stop the run: it is reported in `skipped`, actions first.
     Actions and workflows are returned sorted by key.
+
+    Args:
+        root: The repository folder.
+        exclude: Folders to leave out when looking for actions: a name without a slash matches a
+            folder of that name at any depth, anything else (`./name` too) is a path
+            from `root`. `.git` is always left out.
     """
-    actions, skipped_actions = _discover_actions(root)
+    actions, skipped_actions = _discover_actions(root, exclude)
     workflows, skipped_workflows = _discover_workflows(root)
     return Discovery(
         actions=dict(sorted(actions.items())),
@@ -54,12 +62,12 @@ def discover(root: Path) -> Discovery:
     )
 
 
-def find_action_files(root: Path) -> list[Path]:
-    """Return the `action.yml`/`action.yaml` files below `root`, skipping `EXCLUDED_DIRS`.
+def find_action_files(root: Path, exclude: Sequence[str] = EXCLUDED_DIRS) -> list[Path]:
+    """Return the `action.yml`/`action.yaml` files below `root`, skipping the excluded folders.
 
     When a folder holds both spellings, `action.yml` comes first.
     """
-    found = [path for path in _walk(root) if path.name in ACTION_FILE_NAMES]
+    found = [path for path in _walk(root, exclude) if path.name in ACTION_FILE_NAMES]
     return sorted(found, key=lambda path: (path.parent.as_posix(), path.name != "action.yml"))
 
 
@@ -152,6 +160,7 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
         job_os=job_os,
         source=source,
         leading_comment=leading_comment(text),
+        env=data.get("env") if isinstance(data.get("env"), dict) else {},
     )
 
 
@@ -186,12 +195,14 @@ def runner_os(job: YamlMapping) -> RunnerOs:
     return RunnerOs.UNKNOWN
 
 
-def _discover_actions(root: Path) -> tuple[dict[str, Action], list[Skipped]]:
+def _discover_actions(
+    root: Path, exclude: Sequence[str]
+) -> tuple[dict[str, Action], list[Skipped]]:
     """Read the action files and give each action a key."""
     found: dict[PurePosixPath, Action] = {}
     skipped: list[Skipped] = []
     claimed: dict[PurePosixPath, str] = {}
-    for path in find_action_files(root):
+    for path in find_action_files(root, exclude):
         source = path.relative_to(root).as_posix()
         folder = PurePosixPath(source).parent
         try:
@@ -270,10 +281,16 @@ def _unexpected(error: Exception) -> str:
     return f"unexpected {type(error).__name__}: {error}"
 
 
-def _walk(root: Path) -> Iterator[Path]:
-    """Yield every file below `root` in sorted order, without entering `EXCLUDED_DIRS`."""
+def _walk(root: Path, exclude: Sequence[str]) -> Iterator[Path]:
+    """Yield every file below `root` in sorted order, without entering the excluded folders."""
+    names = {entry for entry in exclude if "/" not in entry} | {ALWAYS_EXCLUDED}
+    paths = {entry.removeprefix("./") for entry in exclude if "/" in entry}
     for current, dirs, files in os.walk(root):
-        dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS)
+        here = os.path.relpath(current, root).replace(os.sep, "/")
+        prefix = "" if here == "." else f"{here}/"
+        dirs[:] = sorted(
+            name for name in dirs if name not in names and f"{prefix}{name}" not in paths
+        )
         for name in sorted(files):
             yield Path(current, name)
 

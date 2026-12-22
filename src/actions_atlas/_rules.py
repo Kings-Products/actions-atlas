@@ -1,19 +1,22 @@
-"""Rule table that tells which steps move files in or out of a workflow run.
+"""The `actions-atlas.yml` config: the rule table and the folders left out of the scan.
 
-A rule matches a step by the action it uses (`uses` for an external action, `action` for a local
-one, by its key) or by a substring of its `run` script, and may require a `with` input to be set.
+A rule tells which steps move files in or out of a workflow run. It matches a step by the action it
+uses (`uses` for an external action, `action` for a local one) or by a substring of its `run`
+script, and may require a `with` input to be set.
 """
 
-from dataclasses import dataclass
-from pathlib import Path
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ._discovery import EXCLUDED_DIRS, action_key
 from ._yaml import ParseError, load_yaml
-from .model import HandoffKind, Role
+from .model import Action, HandoffKind, Role
 
 CONFIG_NAMES = ("actions-atlas.yml", ".actions-atlas.yml")
 
-_TOP_LEVEL_KEYS = frozenset({"handoffs"})
+_TOP_LEVEL_KEYS = frozenset({"handoffs", "exclude"})
 _FIELDS = frozenset({"uses", "action", "run", "input", "role", "kind", "name"})
 _MATCHERS = ("uses", "action", "run")
 
@@ -32,11 +35,21 @@ class Rule:
     uses: str | None = None
     """External action, without `@ref`."""
     action: str | None = None
-    """Local action, by its key."""
+    """Local action by key, short name or folder path; `bind_actions` turns it into the key."""
     run: str | None = None
     """Substring of the step's `run` script."""
     input: str | None = None
     """A `with` input that must be set for the rule to match."""
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    """What `actions-atlas.yml` holds; without a file, the defaults."""
+
+    rules: tuple[Rule, ...]
+    """The built-in rules followed by the declared ones."""
+    exclude: tuple[str, ...] = EXCLUDED_DIRS
+    """Folder names or repository-relative paths left out of the scan; `exclude:` replaces them."""
 
 
 DEFAULT_RULES: tuple[Rule, ...] = (
@@ -68,18 +81,18 @@ def find_config(root: Path) -> Path | None:
     return next((root / name for name in CONFIG_NAMES if (root / name).is_file()), None)
 
 
-def load_rules(path: Path | None) -> tuple[Rule, ...]:
-    """Return the default rules followed by the ones declared in a config file.
+def load_config(path: Path | None) -> Config:
+    """Read a config file.
 
     Args:
-        path: The config file, or None for the default rules alone.
+        path: The config file, or None for the defaults alone.
 
     Raises:
         ConfigError: The file cannot be read as UTF-8 or parsed, has a key or a rule field this
-            tool does not know, or a rule holds a value of the wrong type.
+            tool does not know, or a value of the wrong type.
     """
     if path is None:
-        return DEFAULT_RULES
+        return Config(DEFAULT_RULES)
     try:
         data = load_yaml(path.read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, ParseError) as error:
@@ -94,7 +107,105 @@ def load_rules(path: Path | None) -> tuple[Rule, ...]:
     declared = data.get("handoffs", [])
     if not isinstance(declared, list):
         raise ConfigError(f"{path}: handoffs must be a list")
-    return DEFAULT_RULES + tuple(_parse_rule(i, raw) for i, raw in enumerate(declared))
+    rules = DEFAULT_RULES + tuple(_parse_rule(i, raw) for i, raw in enumerate(declared))
+    if "exclude" not in data:
+        return Config(rules)
+    return Config(rules, _parse_exclude(path, data["exclude"]))
+
+
+def bind_actions(
+    rules: tuple[Rule, ...],
+    actions: Mapping[str, Action],
+    skipped: Iterable[str] = (),
+) -> tuple[Rule, ...]:
+    """Replace the `action` of each rule by the key of the local action it names.
+
+    A rule may name an action by its key, its folder path or its short name (the path below a
+    top-level `actions/` or `.github/actions/`). A key or a folder path wins over a short name, so
+    a root `publish/` and an `actions/publish/` can each be named. A rule that names an action whose
+    file could not be read is dropped: that file is already reported as skipped.
+
+    Args:
+        rules: The rules, with `action` as written in the config.
+        actions: The readable local actions by key.
+        skipped: The `action.yml` paths that could not be read.
+
+    Raises:
+        ConfigError: The name matches no action, or more than one.
+    """
+    unreadable = {name for source in skipped for name in _folder_names(source)}
+    bound = []
+    for rule in rules:
+        if not rule.action:
+            bound.append(rule)
+        elif _clean_path(rule.action) not in unreadable or _has_action(rule, actions):
+            bound.append(replace(rule, action=_find_action(rule, actions)))
+    return tuple(bound)
+
+
+def _has_action(rule: Rule, actions: Mapping[str, Action]) -> bool:
+    """Tell whether any readable action answers to the name of the rule."""
+    wanted = _clean_path(rule.action or "")
+    return any(wanted in (key, *_folder_names(action.source)) for key, action in actions.items())
+
+
+def _folder_names(source: str) -> tuple[str, str]:
+    """Return the folder path and the short name of the action whose file is `source`."""
+    folder = PurePosixPath(source).parent
+    return folder.as_posix(), action_key(folder)
+
+
+def _find_action(rule: Rule, actions: Mapping[str, Action]) -> str:
+    """Return the key of the one action a rule names; a key or folder beats a short name."""
+    wanted = _clean_path(rule.action or "")
+    exact, short = [], []
+    for key, action in actions.items():
+        folder, short_name = _folder_names(action.source)
+        if wanted in (key, folder):
+            exact.append(key)
+        elif wanted == short_name:
+            short.append(key)
+    found = exact or short
+    if len(found) == 1:
+        return found[0]
+    where = f"handoffs rule '{rule.name}': action '{rule.action}'"
+    if found:
+        folders = ", ".join(PurePosixPath(actions[key].source).parent.as_posix() for key in found)
+        raise ConfigError(
+            f"{where} matches more than one action ({folders}); name one by its folder path"
+        )
+    known = ", ".join(sorted(actions)[:10]) or "none"
+    raise ConfigError(f"{where} matches no action of the repository (actions: {known})")
+
+
+def _clean_path(text: str) -> str:
+    """Spell a folder as the model does: no `./` in front, no trailing slash."""
+    return text.removeprefix("./").rstrip("/") or "."
+
+
+def _parse_exclude(path: Path, raw: Any) -> tuple[str, ...]:
+    """Validate the `exclude` list: folder names or repository-relative paths.
+
+    A single name written as `./name` or `name/` points at the root, so it is kept as `./name`;
+    a bare name is a folder of that name at any depth.
+    """
+    if not isinstance(raw, list):
+        raise ConfigError(f"{path}: exclude must be a list")
+    found = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise ConfigError(f"{path}: exclude entries must be strings")
+        written = item.strip()
+        text = written.removeprefix("./").rstrip("/")
+        parts = text.split("/")
+        if not text or text.startswith("/") or "\\" in text or ".." in parts or "." in parts:
+            raise ConfigError(
+                f"{path}: exclude entry {item!r} must be a folder name or a path below the "
+                "repository root"
+            )
+        rooted = written.startswith("./") or written.endswith("/")
+        found.append(f"./{text}" if rooted and len(parts) == 1 else text)
+    return tuple(dict.fromkeys(found))
 
 
 def _names(keys: set[Any]) -> str:

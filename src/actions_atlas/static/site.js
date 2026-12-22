@@ -9,6 +9,9 @@
   const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
+  /** Said in a popover about a handoff that rests on a guess. */
+  const GUESS_NOTE = 'Only a possibility: the name or the run depends on a value known only when the workflow runs.';
+
   /** Returns markup for an icon defined in the page sprite. */
   const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -356,7 +359,7 @@
     placed.push({ x: spot.x, y: spot.y, size });
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `hmark ${files.length ? 'file' : 'value'}`;
+    button.className = `hmark ${files.length ? 'file' : 'value'}${edge.uncertain ? ' possible' : ''}`;
     button.innerHTML = icon(files.length ? 'file' : 'value');
     button.style.left = `${spot.x}px`;
     button.style.top = `${spot.y}px`;
@@ -365,7 +368,7 @@
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-expanded', 'false');
     const what = [...files.map((f) => `file ${f}`), ...values.map((v) => `value ${v}`)].join(', ');
-    button.setAttribute('aria-label', `${edge.from} passes to ${edge.to}: ${what}`);
+    button.setAttribute('aria-label', `${edge.from} ${edge.uncertain ? 'may pass' : 'passes'} to ${edge.to}: ${what}`);
     graph.appendChild(button);
   };
 
@@ -609,7 +612,8 @@
     const note = edge.files.length
       ? 'Files travel as artifacts inside this run.'
       : 'Values are job outputs read through <code>needs</code>.';
-    openPopover(mark, `<h3><code>${escapeHtml(edge.from)}</code> passes to <code>${escapeHtml(edge.to)}</code></h3><ul>${items}</ul><p class="note">${note}</p>`);
+    const guess = edge.uncertain ? `<p class="note">${GUESS_NOTE}</p>` : '';
+    openPopover(mark, `<h3><code>${escapeHtml(edge.from)}</code> ${edge.uncertain ? 'may pass' : 'passes'} to <code>${escapeHtml(edge.to)}</code></h3><ul>${items}</ul><p class="note">${note}</p>${guess}`);
     highlightJob(graph, null);
   };
 
@@ -618,8 +622,11 @@
     const data = graphState.get(term.closest('.jgraph')).data;
     const info = (outgoing ? data.exits : data.entries)[Number(term.dataset.i)];
     if (!info) return;
-    const note = info.kind === 'run-artifact' && outgoing
-      ? '<p class="note">Kept in the run. No job in this workflow downloads it.</p>' : '';
+    const kept = info.uncertain
+      ? 'May be kept in the run. No job in this workflow is sure to download it.'
+      : 'Kept in the run. No job in this workflow downloads it.';
+    const note = (info.kind === 'run-artifact' && outgoing ? `<p class="note">${kept}</p>` : '')
+      + (info.uncertain ? `<p class="note">${GUESS_NOTE}</p>` : '');
     const only = info.if ? `<div><dt>Only when</dt><dd class="mono">if: ${escapeHtml(info.if)}</dd></div>` : '';
     openPopover(term, `<h3>${escapeHtml(info.label)}</h3><dl>`
       + `<div><dt>Name</dt><dd class="mono">${escapeHtml(info.name)}</dd></div>`

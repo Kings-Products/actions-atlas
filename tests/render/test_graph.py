@@ -1,6 +1,13 @@
 import unittest
 
-from actions_atlas.render._graph import column_depths, existing_needs, job_width
+from actions_atlas.model import Edge, Handoff, HandoffKind, Handoffs
+from actions_atlas.render._graph import (
+    _possible_edges,
+    column_depths,
+    existing_needs,
+    job_width,
+    shown_handoffs,
+)
 from render.support import SiteCase, broken_links, read_page
 
 WORKFLOW = """
@@ -48,6 +55,192 @@ class JobWidthTests(unittest.TestCase):
     def test_the_width_follows_the_longest_job_id_within_limits(self):
         self.assertEqual(job_width({"a": {}, "b": {}}), 200)
         self.assertEqual(job_width({"a": {}, "x" * 100: {}}), 320)
+
+
+def exit_row(name: str, job: str = "a", uncertain: bool = True, kind=HandoffKind.RUN_ARTIFACT):
+    return Handoff(job, kind, name, "step", uncertain=uncertain)
+
+
+class ShownHandoffsTests(unittest.TestCase):
+    def test_an_uncertain_exit_an_edge_already_carries_is_not_drawn(self):
+        handoffs = Handoffs([Edge("a", "b", ("x",), (), True)], [exit_row("x")], [])
+
+        self.assertEqual(shown_handoffs(handoffs).exits, [])
+
+    def test_an_uncertain_exit_no_edge_carries_is_drawn(self):
+        handoffs = Handoffs([Edge("a", "b", ("y",), (), True)], [exit_row("x")], [])
+
+        self.assertEqual(len(shown_handoffs(handoffs).exits), 1)
+
+    def test_an_edge_from_another_job_does_not_hide_the_exit(self):
+        handoffs = Handoffs([Edge("c", "b", ("x",), (), True)], [exit_row("x")], [])
+
+        self.assertEqual(len(shown_handoffs(handoffs).exits), 1)
+
+    def test_a_certain_exit_is_drawn_even_when_an_edge_carries_the_name(self):
+        handoffs = Handoffs([Edge("a", "b", ("x",), ())], [exit_row("x", uncertain=False)], [])
+
+        self.assertEqual(len(shown_handoffs(handoffs).exits), 1)
+
+    def test_an_uncertain_exit_of_another_kind_is_drawn(self):
+        row = exit_row("x", kind=HandoffKind.RELEASE_ASSET)
+        handoffs = Handoffs([Edge("a", "b", ("x",), (), True)], [row], [])
+
+        self.assertEqual(len(shown_handoffs(handoffs).exits), 1)
+
+    def test_the_edges_and_entries_are_kept(self):
+        entry = Handoff("a", HandoffKind.RUN_ARTIFACT, "in", "step", uncertain=True)
+        edge = Edge("a", "b", ("x",), (), True)
+
+        shown = shown_handoffs(Handoffs([edge], [], [entry]))
+
+        self.assertEqual((shown.edges, shown.entries), ([edge], [entry]))
+
+
+class PossibleEdgesTests(unittest.TestCase):
+    def test_an_uncertain_edge_that_carries_nothing_is_not_counted(self):
+        handoffs = Handoffs([Edge("a", "b", (), (), True), Edge("a", "c", ("x",), (), True)])
+
+        self.assertEqual(_possible_edges(handoffs), 1)
+
+    def test_a_value_alone_makes_an_uncertain_edge_count(self):
+        handoffs = Handoffs([Edge("a", "b", (), ("v",), True), Edge("a", "c", ("x",), ())])
+
+        self.assertEqual(_possible_edges(handoffs), 1)
+
+
+class PossibleHandoffPageTests(SiteCase):
+    UPLOAD = "{uses: actions/upload-artifact@v4, with: {name: '%s', path: o}}"
+    DOWNLOAD = "{uses: actions/download-artifact@v4, with: {name: '%s'}}"
+
+    def graph(self, jobs: str):
+        site = self.build({".github/workflows/w.yml": "on: push\njobs:\n" + jobs})
+        return read_page(site, "workflows/w.html")
+
+    def unmatched(self):
+        up = self.UPLOAD % "${{ matrix.t }}"
+        return self.graph(f"  a: {{runs-on: ubuntu-latest, steps: [{up}]}}\n")
+
+    def matched(self):
+        up = self.UPLOAD % "x-${{ steps.s.outputs.v }}"
+        down = self.DOWNLOAD % "x-${{ github.sha }}"
+        return self.graph(
+            f"  a: {{runs-on: ubuntu-latest, steps: [{up}]}}\n"
+            f"  b: {{runs-on: ubuntu-latest, needs: a, steps: [{down}]}}\n"
+        )
+
+    def certain(self):
+        up = self.UPLOAD % "dist"
+        return self.graph(f"  a: {{runs-on: ubuntu-latest, steps: [{up}]}}\n")
+
+    def test_a_possible_exit_is_marked_in_its_terminal_label_and_title(self):
+        page = self.unmatched()
+        terminal = page.find("button", cls="term")[0]
+
+        self.assertIn("may be kept in the run", terminal.attrs["aria-label"])
+        self.assertIn("may be kept in the run", terminal.attrs["title"])
+        self.assertIn("possible", [m.text for m in page.find("span", cls="possible")])
+
+    def test_a_possible_exit_is_listed_as_possible_in_its_job_card(self):
+        page = self.unmatched()
+
+        lists = [e for e in page.find("ul") if "may be kept in the run" in e.text]
+
+        self.assertIn("possible", lists[0].text)
+
+    def test_the_legend_explains_the_mark_once(self):
+        page = self.unmatched()
+
+        self.assertEqual(page.text().count("only a possibility"), 1)
+
+    def test_the_caption_counts_the_possible_exit_apart(self):
+        page = self.unmatched()
+
+        self.assertIn("1 that may be kept in the run", page.find("p", cls="graph-caption")[0].text)
+
+    def test_a_certain_exit_has_no_mark_and_no_legend_item(self):
+        page = self.certain()
+
+        self.assertNotIn("possible", page.text())
+        self.assertIn("1 leaving the workflow", page.find("p", cls="graph-caption")[0].text)
+
+    def test_an_exit_an_uncertain_edge_carries_is_not_drawn_as_an_exit(self):
+        page = self.matched()
+
+        self.assertEqual(page.find("button", cls="term"), [])
+        self.assertNotIn("leaving the workflow", page.text())
+
+    def test_a_possible_edge_is_marked_in_the_lists_of_both_jobs_and_the_caption(self):
+        page = self.matched()
+
+        items = [
+            e for e in page.find("li") if "x-${{ github.sha }}" in e.text or "from a" in e.text
+        ]
+
+        self.assertTrue(all("possible" in item.text for item in items))
+        self.assertIn(
+            "1 hand-over that may not happen", page.find("p", cls="graph-caption")[0].text
+        )
+
+    def test_a_possible_edge_is_flagged_in_the_data_for_the_script(self):
+        site = self.build(
+            {
+                ".github/workflows/w.yml": "on: push\njobs:\n"
+                f"  a: {{runs-on: ubuntu-latest, steps: [{self.UPLOAD % 'x-${{ steps.s.outputs.v }}'}]}}\n"
+                f"  b: {{runs-on: ubuntu-latest, needs: a, steps: [{self.DOWNLOAD % 'x-${{ github.sha }}'}]}}\n"
+            }
+        )
+
+        html = (site / "workflows/w.html").read_text(encoding="utf-8")
+
+        self.assertIn('"uncertain": true', html)
+
+    def mixed(self):
+        token = "github-token: t"
+        up = lambda name: self.UPLOAD % name  # noqa: E731
+        return self.graph(
+            f"  a: {{runs-on: ubuntu-latest, steps: [{up('dist')}, {up('${{ matrix.t }}')}]}}\n"
+            f"  b: {{runs-on: ubuntu-latest, steps: [{up('p')}]}}\n"
+            f"  c: {{runs-on: ubuntu-latest, needs: b, steps: [{self.DOWNLOAD % 'p'}]}}\n"
+            f"  d: {{runs-on: ubuntu-latest, steps: [{up('x-${{ steps.s.outputs.v }}')}]}}\n"
+            f"  e: {{runs-on: ubuntu-latest, needs: d, steps: [{self.DOWNLOAD % 'x-${{ github.sha }}'}]}}\n"
+            "  f: {runs-on: ubuntu-latest, steps: [{uses: actions/download-artifact@v4, "
+            f"with: {{name: out, run-id: 123, {token}}}}}]}}\n"
+            "  g: {runs-on: ubuntu-latest, steps: [{uses: actions/download-artifact@v4, "
+            f"with: {{name: any, run-id: '${{{{ steps.s.outputs.id }}}}', {token}}}}}]}}\n"
+        )
+
+    def test_the_caption_counts_the_sure_and_the_possible_ones_apart(self):
+        text = self.mixed().find("p", cls="graph-caption")[0].text
+
+        self.assertIn("1 file from outside the run,", text)
+        self.assertIn("1 file that may come from outside the run", text)
+        self.assertIn("1 leaving the workflow", text)
+        self.assertIn("1 that may be kept in the run", text)
+        self.assertIn("1 hand-over that may not happen", text)
+
+    def test_only_the_guessed_rows_are_marked_in_the_job_cards(self):
+        items = [
+            " ".join(e.text.split())
+            for e in self.mixed().find("li")
+            if "·" in e.text or "to " in e.text or "from " in e.text
+        ]
+
+        marked = {text.removesuffix(" possible") for text in items if text.endswith("possible")}
+        plain = {text for text in items if not text.endswith("possible")}
+
+        self.assertEqual(
+            marked,
+            {
+                "out · may be kept in the run",
+                "to e",
+                "may come from outside · Run artifact",
+                "from d",
+            },
+        )
+        self.assertEqual(
+            plain, {"out · kept in the run", "to c", "from outside · Run artifact", "from b"}
+        )
 
 
 class GraphPageTests(SiteCase):
