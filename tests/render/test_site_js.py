@@ -247,9 +247,16 @@ class BrowserSmokeTests(unittest.TestCase):
             f"name: narrow\non:\n  workflow_call:\n    inputs:\n      u: {{description: 'see {url}'}}\n"
             f"  workflow_dispatch:\n  pull_request_target:\njobs:\n  a: {{runs-on: ubuntu-latest, steps: []}}\n"
         )
-        events = "pull_request_target, workflow_dispatch, repository_dispatch, pull_request_review_comment, issue_comment, workflow_run, deployment_status, check_suite".split(
-            ", "
-        )
+        events = [
+            "pull_request_target",
+            "workflow_dispatch",
+            "repository_dispatch",
+            "pull_request_review_comment",
+            "issue_comment",
+            "workflow_run",
+            "deployment_status",
+            "check_suite",
+        ]
         files[".github/workflows/triggers.yml"] = (
             "name: triggers\non: [" + ", ".join(events) + "]\n"
             "jobs:\n  a: {runs-on: ubuntu-latest, steps: []}\n"
