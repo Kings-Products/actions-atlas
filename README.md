@@ -41,7 +41,7 @@ actions-atlas inspect <repo> [-o model.json] [--repository owner/name] [--config
 | Option | Meaning |
 |---|---|
 | `-o`, `--output` | Write the JSON to a file instead of stdout |
-| `--repository` | `owner/name` of the repository (exit code 2 for any other form); default is the `origin` remote of the folder, when the folder is the root of its git repository |
+| `--repository` | `owner/name` of the repository, in GitHub's shape: an owner starting with a letter or digit, a repository other than `.` and `..` (exit code 2 for any other form); default is the `origin` remote of the folder, when the folder is the root of its git repository |
 | `--config` | Handoff rules file; default is `actions-atlas.yml` or `.actions-atlas.yml` at the repo root |
 
 Exit code 2 means a usage error (not a folder, invalid config, malformed `--repository`); exit code 1

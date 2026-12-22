@@ -17,7 +17,9 @@ NOT_IMPLEMENTED_EXIT_CODE = 2
 USAGE_EXIT_CODE = 2
 WRITE_ERROR_EXIT_CODE = 1
 
-_REPOSITORY_NAME = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
+# An owner starts with a letter or digit (underscores appear in managed-user accounts); a repository
+# may use dots but is never `.` or `..`.
+_REPOSITORY_NAME = re.compile(r"[A-Za-z0-9][\w-]*/(?!\.{1,2}$)[\w.-]+", re.ASCII)
 
 
 def repository_name(text: str) -> str:
