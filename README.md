@@ -373,6 +373,12 @@ permissions:
   contents: read
   pull-requests: write
 
+# One run per pull request: a newer push replaces the one in progress, so two runs never race to
+# create the comment.
+concurrency:
+  group: workflow-flow-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   flow:
     runs-on: ubuntu-latest
@@ -386,23 +392,60 @@ jobs:
 
 | Input | Meaning |
 |---|---|
-| `base` | Git ref to compare against; default: the merge base of the checkout with the tip of the pull request's base branch |
+| `base` | Git ref to compare against; default: see "The base" below |
 | `github-token` | Token that writes the comment; default `${{ github.token }}` |
-| `python-version` | Python that runs the engine; default `3.13` |
+| `python-version` | Python that runs the engine; default `3.13` (installed without changing the job's own Python) |
 
+- Only the `pull_request` event is supported. `pull_request_target` is refused with an error: it checks out the
+  base branch, not the pull request, and runs with a write token, so there is nothing safe to draw.
 - One comment per pull request. It starts with a hidden marker and is only recognised when the token's own
   login wrote it (`GITHUB_TOKEN`, a personal token or a GitHub App token), so a marker pasted by someone else is
   ignored. It is created on the first change, updated only when its text differs, and rewritten to
-  "No workflow changes." when the flow disappears; nothing is posted when there never was a change.
-- The engine is installed from the action's own checkout, in a virtual environment under the runner's
-  temporary folder, so the action and the engine are always the same version and the caller's
-  repository is not touched. That checkout has no git history, which hatch-vcs needs to compute the
-  version, so the install sets `SETUPTOOLS_SCM_PRETEND_VERSION` (the reported version is `0.0.0+flowcomment`).
+  "No workflow changes." when the flow disappears; nothing is posted when there never was a change. If several
+  comments of ours exist (two runs raced), the oldest is updated and the others are deleted.
+- The comment ends with a small line saying which commit it was drawn for. That line is ignored when deciding
+  whether the text changed, so a push that changes no workflow writes nothing. When a run fails before drawing,
+  the existing comment gets one line on top saying that the last run failed for that commit and the drawing
+  below may be out of date; the next good run removes it. A failed run never creates a comment.
+- A body that would pass GitHub's 65,536 characters (marker, flow and footer together) is replaced by a note
+  pointing to the job summary, which always holds the full Markdown.
 - On a pull request from a fork the token is read-only: the Markdown goes to the job summary only, with a
-  notice, and the job stays green. The summary is always written. A token refused with 401 or 403 is treated
-  the same way.
-- A shallow clone fails with the instruction to set `fetch-depth: 0`: the base commit must be in the checkout.
-- The logic is in `actions/flow-comment/flow_comment.py` (standard library only); `action.yml` only calls it.
+  notice, and the job stays green. A token refused with 401, or with 403 that is not a rate limit, is treated
+  the same way. A rate limit, a server error or a network failure is retried (3 attempts, a short wait between
+  them) for reads, updates and deletes, never for the request that creates the comment; if it still fails the
+  job fails.
+- The identity of the token is asked of GraphQL. When it does not answer, only the workflow's own token (the
+  default `github-token`) falls back to `github-actions[bot]`; any other token fails the job instead of guessing
+  whose comments to edit.
+
+### The base
+
+- When HEAD is a merge commit whose second parent is the pull request head (what `pull_request` checks out by
+  default), the base is its first parent: the base branch as it was when GitHub made the merge.
+- When HEAD is the pull request head itself (a checkout of `github.event.pull_request.head.sha`), the base is the
+  merge base of HEAD with `origin/<base branch>`, or with the base commit the event reports when that branch is not
+  in the checkout.
+- Any other HEAD fails with a message instead of drawing "No workflow changes.".
+- The `base` input replaces all of this when it resolves to a commit of the checkout. A shallow clone is fine as
+  long as the commit needed is in it; otherwise the job fails and asks for `fetch-depth: 0`.
+
+### Security
+
+The workspace is the pull request's, so nothing in it may run with the token at hand: every child process (git,
+pip, the engine) starts in a temporary folder (under `RUNNER_TEMP` when set), with no `GH_TOKEN` in its
+environment, and Python runs isolated (`-I`), the script itself included, so a `pip.py` or `sitecustomize.py`
+in the workspace is never imported. git is called by its absolute path with fsmonitor, hooks and protocols off.
+A child's stderr goes to the log between `::stop-commands::` lines with a random token, so nothing a pull request
+wrote in it can issue a workflow command; the `::error::` annotation carries only one escaped line of it.
+
+### How it runs
+
+- The engine is installed from the action's own checkout, in a virtual environment under the temporary folder,
+  so the action and the engine are always the same version and the caller's repository is not touched. That
+  checkout has no git history, which hatch-vcs needs to compute the version, so the install sets
+  `SETUPTOOLS_SCM_PRETEND_VERSION` (the reported version is `0.0.0+flowcomment`).
+- The logic is in `actions/flow-comment/flow_comment.py` (standard library only); `action.yml` only sets up Python
+  (`update-environment: false`, the step's `python-path` is passed to the script) and calls it.
 
 ## Development
 

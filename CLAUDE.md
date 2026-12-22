@@ -38,7 +38,7 @@ prints the JSON model, `build` renders the site.
 | `render/_views.py` | The dataclasses handed to the templates |
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
 | `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
-| `../actions/flow-comment/` | Composite action `flow-comment`: `action.yml` calls `flow_comment.py` (standard library only), which installs the engine from the action's checkout, runs `flow` and keeps one comment per pull request; tested in `tests/test_flow_comment.py` with a fake API |
+| `../actions/flow-comment/` | Composite action `flow-comment`: `action.yml` sets up Python and runs `flow_comment.py` with `python -I` (standard library only), which resolves the base from the pull request's merge commit, installs the engine from the action's checkout in a temporary folder, runs `flow` and keeps one comment per pull request (no token and no workspace folder for any child process); tested in `tests/test_flow_comment.py` with a fake API and real git repositories |
 | `templates/` | `base.html`, one template per page type, `partials/` (macros, sprite) and `sections/` (one per section kind) |
 | `static/` | `site.css` (tokens first, labelled sections), `site.js` (small named functions) and `favicon.svg` |
 
