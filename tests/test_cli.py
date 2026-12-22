@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,65 @@ class BuildTests(unittest.TestCase):
 
         self.assertEqual(code, WRITE_ERROR_EXIT_CODE)
         self.assertIn("cannot write", err)
+
+    def copy_of_the_fixture(self) -> Path:
+        copy = self.out.parent / "repo"
+        shutil.copytree(FULL, copy)
+        return copy
+
+    def tree(self, folder: Path) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()
+        }
+
+    def test_build_into_the_repository_folder_is_refused_and_deletes_nothing(self):
+        repo = self.copy_of_the_fixture()
+        before = self.tree(repo)
+
+        code, _, err = run("build", str(repo), "-o", str(repo), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("repository folder", err)
+        self.assertEqual(self.tree(repo), before)
+
+    def test_build_into_a_dot_inside_the_repository_is_refused_and_deletes_nothing(self):
+        repo = self.copy_of_the_fixture()
+        before = self.tree(repo)
+
+        with contextlib.chdir(repo):
+            code, _, _ = run("build", ".", "-o", ".", "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertEqual(self.tree(repo), before)
+
+    def test_build_into_the_parent_of_the_repository_is_refused(self):
+        repo = self.copy_of_the_fixture()
+
+        code, _, err = run("build", str(repo), "-o", str(repo.parent))
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("parents", err)
+
+    def test_build_into_a_folder_with_other_files_asks_for_an_empty_folder(self):
+        self.out.mkdir()
+        (self.out / "notes.txt").write_text("mine", encoding="utf-8")
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("pick an empty folder", err)
+        self.assertEqual(self.tree(self.out), {"notes.txt": b"mine"})
+
+    def test_build_into_a_folder_with_a_link_where_the_site_needs_a_folder_says_so(self):
+        self.out.mkdir()
+        run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+        shutil.rmtree(self.out / "assets")
+        (self.out / "assets").symlink_to(self.out.parent)
+
+        code, _, err = run("build", str(FULL), "-o", str(self.out), "--repository", "fixture/repo")
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("assets is a symbolic link", err)
 
     def test_the_embed_flag_leaves_out_the_sidebar(self):
         run("build", str(FULL), "-o", str(self.out), "--embed")

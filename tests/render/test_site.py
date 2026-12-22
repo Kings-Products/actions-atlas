@@ -61,15 +61,6 @@ class PageSetTests(SiteCase):
 
         self.assertEqual((site / ".nojekyll").read_bytes(), b"")
 
-    def test_a_second_build_replaces_the_pages_of_the_first(self):
-        site = self.build(FULL_FILES)
-        stale = site / "actions" / "gone.html"
-        stale.write_text("old", encoding="utf-8")
-
-        build_site(read_repository(self.root, "acme/tools"), site)
-
-        self.assertFalse(stale.exists())
-
     def test_files_next_to_the_site_are_left_alone(self):
         site = self.build(FULL_FILES)
         (site / "CNAME").write_text("docs.example.test", encoding="utf-8")

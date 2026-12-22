@@ -1,0 +1,257 @@
+import json
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+from actions_atlas.render import OptionsError, SiteOptions, build_site
+from actions_atlas.render._output import MANIFEST_NAME
+from render.support import FULL_FILES, SiteCase
+
+
+class OutputFolderTests(SiteCase):
+    def setUp(self):
+        super().setUp()
+        self.model = self.read(FULL_FILES, repository="acme/tools")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "site"
+
+    def render(self, output: Path | None = None, **options) -> list[str]:
+        return build_site(
+            self.model, output or self.out, SiteOptions(**options), source_root=self.root
+        )
+
+    def drop(self, *actions: str) -> None:
+        for key in actions:
+            (self.root / "actions" / key / "action.yml").unlink()
+        self.model = self.read(repository="acme/tools")
+
+    def listed(self, output: Path | None = None) -> list[str]:
+        manifest = (output or self.out) / MANIFEST_NAME
+        return json.loads(manifest.read_text(encoding="utf-8"))["files"]
+
+    def snapshot(self, folder: Path) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(folder)): p.read_bytes()
+            for p in sorted(folder.rglob("*"))
+            if p.is_file() and not p.is_symlink()
+        }
+
+    def test_the_repository_folder_is_refused_and_left_untouched(self):
+        before = self.snapshot(self.root)
+
+        with self.assertRaisesRegex(OptionsError, "repository folder"):
+            self.render(self.root)
+
+        self.assertEqual(self.snapshot(self.root), before)
+
+    def test_a_parent_of_the_repository_is_refused(self):
+        with self.assertRaisesRegex(OptionsError, "one of its parents"):
+            self.render(self.root.parent)
+
+    def test_a_folder_that_holds_a_source_file_is_refused(self):
+        before = self.snapshot(self.root)
+
+        with self.assertRaisesRegex(OptionsError, "action.yml"):
+            self.render(self.root / "actions")
+
+        self.assertEqual(self.snapshot(self.root), before)
+
+    def test_a_folder_that_holds_a_workflow_is_refused(self):
+        with self.assertRaisesRegex(OptionsError, "ci.yml"):
+            self.render(self.root / ".github")
+
+    def test_a_folder_that_holds_a_skipped_file_is_refused(self):
+        self.write({"tools/broken/action.yml": "name: broken\n"})
+        self.model = self.read(repository="acme/tools")
+
+        with self.assertRaisesRegex(OptionsError, "tools"):
+            self.render(self.root / "tools")
+
+    def test_a_folder_that_holds_a_file_read_besides_the_sources_is_refused(self):
+        rules = self.root / "site" / "rules.yml"
+        rules.parent.mkdir()
+        rules.write_text("handoffs: []\n", encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "rules.yml"):
+            build_site(self.model, rules.parent, source_root=self.root, read_files=[rules])
+
+    def test_a_folder_inside_the_repository_that_holds_no_source_is_accepted(self):
+        self.render(self.root / "docs" / "site")
+
+        self.assertTrue((self.root / "docs" / "site" / "index.html").is_file())
+
+    def test_a_missing_folder_is_created(self):
+        self.render(self.out / "deep" / "er")
+
+        self.assertTrue((self.out / "deep" / "er" / "index.html").is_file())
+
+    def test_an_empty_folder_is_accepted(self):
+        self.out.mkdir()
+
+        self.render()
+
+        self.assertTrue((self.out / "index.html").is_file())
+
+    def test_a_folder_with_files_and_no_manifest_is_refused_and_left_untouched(self):
+        self.out.mkdir()
+        (self.out / "index.html").write_text("mine", encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "pick an empty folder"):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), {"index.html": b"mine"})
+
+    def test_the_manifest_lists_every_generated_file_sorted_and_not_itself(self):
+        self.render()
+
+        written = sorted(
+            p.relative_to(self.out).as_posix()
+            for p in self.out.rglob("*")
+            if p.is_file() and p.name != MANIFEST_NAME
+        )
+        self.assertEqual(self.listed(), written)
+
+    def test_a_rebuild_removes_a_page_that_no_longer_exists(self):
+        self.render()
+        self.drop("image")
+
+        self.render()
+
+        self.assertFalse((self.out / "actions" / "image.html").exists())
+
+    def test_a_rebuild_removes_the_folders_it_leaves_empty(self):
+        self.render()
+        self.drop("git/tag", "git/untag")
+
+        self.render()
+
+        self.assertFalse((self.out / "actions" / "git").exists())
+
+    def test_a_rebuild_keeps_a_file_it_did_not_write(self):
+        self.render()
+        (self.out / "CNAME").write_text("docs.example.test", encoding="utf-8")
+        (self.out / "actions" / "mine.html").write_text("mine", encoding="utf-8")
+
+        self.render()
+
+        self.assertEqual((self.out / "CNAME").read_text(encoding="utf-8"), "docs.example.test")
+        self.assertTrue((self.out / "actions" / "mine.html").is_file())
+
+    def test_a_rebuild_keeps_a_folder_that_still_holds_a_foreign_file(self):
+        self.render()
+        (self.out / "actions" / "git" / "mine.txt").write_text("mine", encoding="utf-8")
+        self.drop("git/tag", "git/untag")
+
+        self.render()
+
+        self.assertTrue((self.out / "actions" / "git" / "mine.txt").is_file())
+
+    def test_a_manifest_entry_outside_the_folder_is_refused_before_anything_is_deleted(self):
+        self.render()
+        victim = self.out.parent / "victim.txt"
+        victim.write_text("keep", encoding="utf-8")
+        manifest = self.out / MANIFEST_NAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["files"] += ["../victim.txt", "index.html"]
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "outside"):
+            self.render()
+
+        self.assertTrue(victim.is_file())
+        self.assertTrue((self.out / "index.html").is_file())
+
+    def test_an_absolute_manifest_entry_is_refused(self):
+        self.render()
+        victim = self.out.parent / "victim.txt"
+        victim.write_text("keep", encoding="utf-8")
+        manifest = self.out / MANIFEST_NAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["files"].append(str(victim))
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "outside"):
+            self.render()
+
+        self.assertTrue(victim.is_file())
+
+    def test_an_unreadable_manifest_is_refused(self):
+        self.render()
+        (self.out / MANIFEST_NAME).write_text("{not json", encoding="utf-8")
+
+        with self.assertRaisesRegex(OptionsError, "pick an empty folder"):
+            self.render()
+
+    def test_a_listed_file_that_is_a_link_is_unlinked_and_its_target_kept(self):
+        self.render()
+        target = self.out.parent / "target.txt"
+        target.write_text("keep", encoding="utf-8")
+        page = self.out / "actions" / "image.html"
+        page.unlink()
+        page.symlink_to(target)
+        self.drop("image")
+
+        self.render()
+
+        self.assertFalse(page.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+
+    def test_a_listed_file_below_a_linked_folder_is_not_followed(self):
+        self.render()
+        elsewhere = self.out.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "tag.html").write_text("keep", encoding="utf-8")
+        for page in (self.out / "actions" / "git").iterdir():
+            page.unlink()
+        (self.out / "actions" / "git").rmdir()
+        (self.out / "actions" / "git").symlink_to(elsewhere)
+        self.drop("git/tag")
+
+        with self.assertRaisesRegex(OptionsError, "symbolic link"):
+            self.render()
+
+        self.assertEqual((elsewhere / "tag.html").read_text(encoding="utf-8"), "keep")
+
+    def test_a_link_where_the_site_needs_a_folder_is_reported_before_anything_changes(self):
+        self.render()
+        before = self.snapshot(self.out)
+        (self.out / "assets").rename(self.out / "assets-real")
+        (self.out / "assets").symlink_to(self.out / "assets-real")
+        after_link = self.snapshot(self.out)
+
+        with self.assertRaisesRegex(OptionsError, "assets is a symbolic link"):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), after_link)
+        self.assertNotEqual(before, after_link)
+
+    def test_a_failure_while_rendering_leaves_the_earlier_site_intact(self):
+        self.render()
+        before = self.snapshot(self.out)
+
+        with (
+            mock.patch("actions_atlas.render._site.build_action_page", side_effect=KeyError("x")),
+            self.assertRaises(KeyError),
+        ):
+            self.render()
+
+        self.assertEqual(self.snapshot(self.out), before)
+
+    def test_a_failure_while_rendering_into_a_new_folder_leaves_nothing(self):
+        with (
+            mock.patch("actions_atlas.render._site.build_catalog", side_effect=KeyError("x")),
+            self.assertRaises(KeyError),
+        ):
+            self.render()
+
+        self.assertFalse(self.out.exists())
+
+    def test_a_style_file_from_the_previous_build_is_read_before_it_is_removed(self):
+        css = self.root / "theme.css"
+        css.write_text(":root { --accent: red; }", encoding="utf-8")
+        self.render(style=css)
+
+        self.render(style=self.out / "assets" / "style.css")
+
+        self.assertIn("--accent: red", (self.out / "assets" / "style.css").read_text())

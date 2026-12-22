@@ -1,0 +1,169 @@
+"""The output folder of a build: what may be written to it and what a rebuild may delete.
+
+A site is rendered into a temporary folder first. Only then is the previous build removed, and
+only the files that build listed in its manifest, so the files of anyone else in the folder, and
+the repository's own files, are never at risk.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from ._options import OptionsError
+
+MANIFEST_NAME = ".actions-atlas.json"
+_TOOL = "actions-atlas"
+
+
+def prepare_output(
+    output: Path, source_root: Path | None, read_files: Iterable[Path]
+) -> tuple[str, ...]:
+    """Check that `output` can receive a site and return the files its last build wrote.
+
+    Args:
+        output: The folder the site is written to.
+        source_root: The repository folder that was read, when known.
+        read_files: Files the build read, as paths relative to the working folder or absolute.
+
+    Returns:
+        The paths, relative to `output`, that the previous build listed in its manifest; empty
+        for a missing or empty folder.
+
+    Raises:
+        OptionsError: The folder is the repository or one of its parents, contains a file the
+            build read, or holds files that no earlier build wrote.
+        OSError: The path exists and is not a folder.
+    """
+    folder = output.resolve()
+    if source_root is not None and _contains(folder, source_root):
+        raise OptionsError(
+            f"refusing to write the site into {output}: it is the repository folder or one of "
+            "its parents"
+        )
+    for path in read_files:
+        if _contains(folder, path):
+            raise OptionsError(
+                f"refusing to write the site into {output}: it contains {path}, which this "
+                "build reads"
+            )
+    if not folder.exists():
+        return ()
+    if not any(folder.iterdir()):
+        return ()
+    manifest = folder / MANIFEST_NAME
+    if not manifest.is_file():
+        raise OptionsError(
+            f"{output} is not empty and was not made by actions-atlas; pick an empty folder"
+        )
+    return _read_manifest(folder, manifest)
+
+
+def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
+    """Replace the previous build in `output` with the files rendered in `staged`.
+
+    Args:
+        output: The folder of the site, already checked by `prepare_output`.
+        staged: Folder that holds the new site.
+        previous: What `prepare_output` returned.
+
+    Raises:
+        OptionsError: A path the new site needs is a symbolic link or has the wrong type.
+    """
+    folder = output.resolve()
+    new_files = sorted(
+        path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()
+    )
+    for name in new_files:
+        _check_destination(folder, name)
+    folder.mkdir(parents=True, exist_ok=True)
+    _write_manifest(folder, sorted({*previous, *new_files}))
+    _remove(folder, previous)
+    for name in new_files:
+        target = folder.joinpath(*PurePosixPath(name).parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(staged / name, target)
+    _write_manifest(folder, new_files)
+
+
+def _contains(folder: Path, path: Path) -> bool:
+    """Whether `path` is `folder` or inside it, checked with and without following links."""
+    return any(candidate.is_relative_to(folder) for candidate in (path.resolve(), path.absolute()))
+
+
+def _read_manifest(folder: Path, manifest: Path) -> tuple[str, ...]:
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        names = data["files"]
+        valid = data["tool"] == _TOOL and isinstance(names, list)
+    except (OSError, ValueError, KeyError, TypeError):
+        valid = False
+    if not valid:
+        raise OptionsError(
+            f"{manifest} is not a manifest written by actions-atlas; pick an empty folder"
+        )
+    for name in names:
+        if not _stays_inside(name):
+            raise OptionsError(f"{manifest} lists {name!r}, which is outside {folder}")
+    return tuple(names)
+
+
+def _stays_inside(name: object) -> bool:
+    """Whether a manifest entry is a plain relative path with no `.`, `..` or empty part."""
+    if not isinstance(name, str) or not name:
+        return False
+    if PurePosixPath(name).is_absolute() or PureWindowsPath(name).anchor:
+        return False
+    return all(part not in ("", ".", "..") for part in name.split("/"))
+
+
+def _write_manifest(folder: Path, names: list[str]) -> None:
+    text = json.dumps({"tool": _TOOL, "files": names}, indent=1) + "\n"
+    (folder / MANIFEST_NAME).write_text(text, encoding="utf-8", newline="\n")
+
+
+def _check_destination(folder: Path, name: str) -> None:
+    """Refuse a file whose path crosses a symbolic link or a file where a folder is needed."""
+    parts = PurePosixPath(name).parts
+    current = folder
+    for index, part in enumerate(parts):
+        current = current / part
+        if current.is_symlink():
+            raise OptionsError(
+                f"{current} is a symbolic link; remove it or pick another output folder"
+            )
+        last = index == len(parts) - 1
+        if current.exists() and current.is_dir() != (not last):
+            kind = "a folder" if current.is_dir() else "a file"
+            raise OptionsError(f"{current} is {kind}, which the site needs to be the other way")
+
+
+def _remove(folder: Path, names: tuple[str, ...]) -> None:
+    """Delete the listed files, never through a symbolic link, then the folders left empty."""
+    parents: set[Path] = set()
+    for name in names:
+        parts = PurePosixPath(name).parts
+        if _crosses_symlink(folder, parts):
+            continue
+        target = folder.joinpath(*parts)
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        parents.update(target.parents)
+    for parent in sorted(parents, key=lambda path: len(path.parts), reverse=True):
+        if parent != folder and parent.is_relative_to(folder) and _is_empty_folder(parent):
+            parent.rmdir()
+
+
+def _crosses_symlink(folder: Path, parts: tuple[str, ...]) -> bool:
+    current = folder
+    for part in parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _is_empty_folder(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink() and not any(path.iterdir())

@@ -44,7 +44,7 @@ actions-atlas build <repo> -o <folder> [--repository owner/name] [--config rules
 
 | Option | Meaning |
 |---|---|
-| `-o`, `--output` | Folder to write the site into (required). Only `index.html`, `actions/`, `workflows/` and `assets/` are replaced; other files are kept |
+| `-o`, `--output` | Folder to write the site into (required): missing, empty, or holding an earlier build; see "The output folder" below |
 | `--repository`, `--config` | Same as `inspect` |
 | `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y`, else the version tag, else the default branch of the clone, else `main` |
 | `--coverage` | JSON file with test coverage per action; see below |
@@ -62,6 +62,22 @@ The output is deterministic: the same repository and options give byte-identical
 
 A section with no data is left out of the page and of its "On this page" list. "View source" is left out
 when the repository name is unknown.
+
+### The output folder
+
+A build never deletes anything it did not write.
+
+- The site is rendered in a temporary folder first and copied to the output only when every page
+  rendered, so a failed build leaves the earlier site as it was.
+- The output may be a missing or empty folder, or one that holds an earlier build. A folder with other
+  files and no `.actions-atlas.json` is refused (exit code 2): pick an empty folder.
+- `.actions-atlas.json` lists every file the build wrote. A rebuild removes exactly those files, then
+  the folders it leaves empty; other files in the folder (a `CNAME`, for example) stay. A listed path
+  that leaves the folder makes the build stop, and a symbolic link is never followed: a link where the
+  site needs a file or folder is reported, not written through.
+- The output may not be the repository folder or one of its parents, nor a folder that holds a file
+  the build reads (an action, a workflow, the rules file, the coverage file): exit code 2, nothing
+  touched. A folder inside the repository that holds none of them, such as `docs/site`, is fine.
 
 ### Coverage file
 

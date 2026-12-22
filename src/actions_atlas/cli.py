@@ -132,7 +132,14 @@ def _build(args: argparse.Namespace) -> int:
             embed=args.embed,
             base_url=args.base_url,
         )
-        build_site(model, args.output, options, args.repo.resolve().name)
+        build_site(
+            model,
+            args.output,
+            options,
+            args.repo.resolve().name,
+            source_root=args.repo,
+            read_files=[path for path in (args.config, args.coverage) if path],
+        )
     except OptionsError as error:
         print(f"actions-atlas: {error}", file=sys.stderr)
         return USAGE_EXIT_CODE

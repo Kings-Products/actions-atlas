@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import shutil
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from jinja2 import Environment
@@ -15,11 +16,10 @@ from ._context import SiteContext
 from ._environment import create_environment
 from ._links import INDEX_PATH
 from ._options import SiteOptions
+from ._output import prepare_output, publish
 from ._sidebar import build_sidebar
 from ._views import PageShell
 from ._workflow import build_workflow_page
-
-_OWNED_PATHS = ("actions", "workflows", "assets", INDEX_PATH)
 
 
 class _SiteWriter:
@@ -66,32 +66,60 @@ class _SiteWriter:
 
 
 def build_site(
-    model: Model, output: Path, options: SiteOptions | None = None, folder_name: str = "site"
+    model: Model,
+    output: Path,
+    options: SiteOptions | None = None,
+    folder_name: str = "site",
+    source_root: Path | None = None,
+    read_files: Iterable[Path] = (),
 ) -> list[str]:
     """Generate the site of a model.
 
-    The pages, assets and index of an earlier build in `output` are replaced; other files stay.
+    The site is rendered in a temporary folder and only then copied to `output`, so a failure
+    leaves an earlier site untouched. A rebuild removes exactly the files its predecessor listed
+    in `.actions-atlas.json`; any other file of the folder stays.
 
     Args:
         model: The read repository.
-        output: Folder of the site; created when missing.
+        output: Folder of the site; created when missing. It must be empty or hold an earlier
+            build.
         options: What shapes the site.
         folder_name: Name shown when the model does not know the repository name.
+        source_root: The repository folder that was read; the output may not be it or a parent.
+        read_files: Other files the build read (rules, coverage); the output may not contain them.
 
     Returns:
         The page paths written, relative to `output`, in the order they were rendered.
 
     Raises:
-        OptionsError: The style option names nothing usable.
+        OptionsError: The style option names nothing usable, or `output` cannot receive a site.
     """
     options = options or SiteOptions()
     custom_style = resolve_style(options.style)
+    sources = [source_root / path for path in _source_paths(model)] if source_root else []
+    previous = prepare_output(output, source_root, [*sources, *read_files])
     ctx = SiteContext.create(model, options, folder_name)
-    _clean(output)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / ".nojekyll").write_text("", encoding="utf-8")
-    writer = _SiteWriter(ctx, output, write_assets(output, custom_style))
+    with tempfile.TemporaryDirectory(prefix="actions-atlas-") as tmp:
+        staged = Path(tmp)
+        written = _render(ctx, staged, custom_style)
+        publish(output, staged, previous)
+    return written
 
+
+def _source_paths(model: Model) -> list[str]:
+    """Repository-relative paths of every file the reader opened."""
+    return [
+        *(action.source for action in model.actions.values()),
+        *(workflow.source for workflow in model.workflows.values()),
+        *(item.path for item in model.skipped),
+    ]
+
+
+def _render(ctx: SiteContext, staged: Path, custom_style: Path | None) -> list[str]:
+    """Write the pages and assets into `staged`; return the page paths."""
+    model = ctx.model
+    (staged / ".nojekyll").write_text("", encoding="utf-8")
+    writer = _SiteWriter(ctx, staged, write_assets(staged, custom_style))
     writer.write(
         INDEX_PATH, "catalog.html", "Catalog", lambda links: build_catalog(ctx, links), None
     )
@@ -113,12 +141,3 @@ def build_site(
             ("workflow", key),
         )
     return writer.written
-
-
-def _clean(output: Path) -> None:
-    for name in _OWNED_PATHS:
-        path = output / name
-        if path.is_dir():
-            shutil.rmtree(path)
-        elif path.exists():
-            path.unlink()
