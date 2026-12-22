@@ -60,6 +60,7 @@ type('tag git'); out.anyOrder = visible();
 type('git-tag'); out.dash = visible();
 type('git_tag'); out.underscore = visible();
 type('git/tag'); out.slash = visible();
+type('git zzzzz'); out.oneWordMissing = visible();
 type('nothing-like-this'); out.none = visible();
 out.emptyShown = !document.querySelector('.empty').hidden;
 type('tag creates'); out.marked = [...document.querySelectorAll('.cat-row[data-name="git/tag"] mark')].map((m) => m.textContent);
@@ -69,6 +70,7 @@ type(''); out.cleared = visible();
 THEME = r"""
 const button = document.querySelector('[data-theme-toggle]');
 const before = document.documentElement.getAttribute('data-theme');
+out.pressedBefore = button.getAttribute('aria-pressed');
 button.click();
 out.before = before;
 out.after = document.documentElement.getAttribute('data-theme');
@@ -84,6 +86,9 @@ const heads = [...graph.querySelectorAll('button.jobc-head')];
 const card = graph.querySelector('.jobc[data-job="b"]');
 await wait(300);
 out.edges = graph.querySelectorAll('.graph-edges path').length;
+const passing = [...graph.querySelectorAll('.graph-edges path.passes')];
+out.passes = passing.length;
+out.passesDashed = passing.every((p) => getComputedStyle(p).strokeDasharray !== 'none');
 card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 out.hoverHighlight = graph.querySelectorAll('.graph-edges path.hl').length;
 const head = card.querySelector('button.jobc-head');
@@ -140,6 +145,18 @@ nav.dispatchEvent(new Event('scroll'));
 out.keys = Object.keys(sessionStorage);
 """
 
+COPY = r"""
+const writes = [];
+Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { writes.push(text); } }, configurable: true });
+const buttons = [...document.querySelectorAll('[data-copy]')];
+out.buttons = buttons.length;
+out.names = buttons.map((b) => b.getAttribute('aria-label'));
+buttons[0].click();
+await wait(100);
+out.writes = writes;
+out.label = buttons[0].querySelector('.label').textContent;
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
@@ -155,6 +172,10 @@ class BrowserSmokeTests(unittest.TestCase):
         cls.addClassCleanup(cls._tmp.cleanup)
         root = Path(cls._tmp.name) / "repo"
         files = {**FULL_FILES, ".github/workflows/busy.yml": BUSY_WORKFLOW}
+        files["actions/blk/action.yml"] = (
+            "name: blk\ninputs:\n  script:\n    required: true\n    default: |\n"
+            "      first\n      second\nruns: {using: composite, steps: []}\n"
+        )
         for number in range(80):
             files[f"actions/many/a{number:02d}/action.yml"] = (
                 f"name: a{number}\nruns: {{using: composite, steps: []}}\n"
@@ -200,6 +221,36 @@ class BrowserSmokeTests(unittest.TestCase):
         result = self.run_script("index.html", CATALOG)
 
         self.assertEqual(result["marked"], ["tag", "Creates", "tag"])
+
+    def test_one_missing_word_is_enough_to_hide_a_row(self):
+        result = self.run_script("index.html", CATALOG)
+
+        self.assertEqual(result["oneWordMissing"], [])
+
+    def test_the_copy_button_puts_the_snippet_with_a_final_newline_on_the_clipboard(self):
+        result = self.run_script("actions/blk.html", COPY)
+
+        self.assertGreaterEqual(result["buttons"], 1)
+        self.assertEqual(len(result["writes"]), 1)
+        self.assertIn("- uses: acme/tools/actions/blk@main", result["writes"][0])
+        self.assertTrue(result["writes"][0].endswith("second\n"), result["writes"][0])
+        self.assertEqual(result["label"], "Copied")
+
+    def test_a_copy_button_has_a_name_that_says_what_it_copies(self):
+        result = self.run_script("actions/blk.html", COPY)
+
+        self.assertTrue(all(n and n.startswith("Copy ") for n in result["names"]))
+
+    def test_the_theme_button_starts_with_the_state_of_the_theme(self):
+        result = self.run_script("actions/build.html", THEME)
+
+        self.assertEqual(result["pressedBefore"], str(result["before"] == "dark").lower())
+
+    def test_a_handoff_past_a_job_in_between_is_drawn_dotted(self):
+        result = self.run_script("workflows/busy.html", GRAPH)
+
+        self.assertGreaterEqual(result["passes"], 1)
+        self.assertTrue(result["passesDashed"])
 
     def test_the_theme_button_flips_the_theme_and_only_its_pressed_state(self):
         result = self.run_script("actions/build.html", THEME)
