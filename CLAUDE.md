@@ -61,15 +61,21 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
 
 | Path | Holds |
 |---|---|
-| `docs/` | The documentation site in Markdown, the one home of user documentation; `docs/logo.svg` is also the README logo |
-| `mkdocs.yml` | Zensical configuration and navigation; every page is listed in `nav` |
-| `docs/assets/` | `docs.css` (accent colours of `static/site.css`) and `favicon.svg`, a copy of `static/favicon.svg` |
+| GitHub wiki | The pages of the documentation site, the one home of user documentation; `_Sidebar.md` picks, orders and names them |
+| `docs/` | No pages: the program that builds the site (`python -m docs`), its Zensical settings (`config.yml`), `assets/` and `logo.svg`, also the README logo |
 | `README.md` | Short entry point that links to the site |
-| `CONTRIBUTING.md` | Setup, tests, docs build, pull requests and releases, for contributors |
+| `CONTRIBUTING.md` | Setup, tests, docs build and publishing, pull requests and releases, for contributors |
 
-A change of behaviour updates its page in the same PR. `tests/test_docs.py` checks the navigation, the
-links, the CLI options and the `flow-comment` inputs against the code; the artifact matching rules in
-`docs/features/handoffs.md` mirror the docstring of `_flow.py` and are not checked.
+| Module of `docs/` | Role |
+|---|---|
+| `__main__.py` | Gets the wiki (`DOCS_WIKI` or a clone), writes `build/pages` and `build/mkdocs.yml`, runs Zensical |
+| `wiki.py` | The sidebar and the conversion of wiki links |
+| `checks.py` | Built pages, anchors, links of the README to the site, CLI options and `flow-comment` inputs against the code |
+
+A change of behaviour updates its page in the wiki branch `pr-<number>` of the same PR. The artifact
+matching rules of the `Handoffs` page mirror the docstring of `_flow.py` and are not checked. The
+checks that need the wiki run in the build, not in the unit tests, which stay offline
+(`tests/test_docs*.py`).
 
 ## Code standards
 
@@ -110,8 +116,8 @@ links, the CLI options and the `flow-comment` inputs against the code; the artif
 - Install: `pip install -e . ruff`
 - Tests (same as CI): `python -m unittest discover -s tests`
 - Lint: `ruff check . && ruff format --check .` (the CI pins the ruff version)
-- Docs: `pip install -e '.[docs]'`, then `zensical serve` to preview, or `zensical build --clean --strict`
-  (output in `build/docs-site`) followed by `python -m unittest discover -s tests -p test_docs.py`
+- Docs: `pip install -e '.[docs]'`, then `DOCS_WIKI=<wiki folder> python -m docs` (output in
+  `build/docs-site`)
 
 ## Rules
 

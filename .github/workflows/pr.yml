@@ -75,7 +75,7 @@ jobs:
       runner: unittest
       build-check: true
 
-  # The build can succeed with an empty page: the test after it reads the built pages.
+  # The pages are in the wiki; the build also checks them against the code.
   docs:
     name: Docs
     needs: verify
@@ -85,8 +85,10 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/site-build.yml@v2
     with:
       install: "-e '.[docs]'"
-      command: zensical build --clean --strict && python -m unittest discover -s tests -p test_docs.py
+      command: python -m docs
       site-dir: build/docs-site
+      # The wiki branch pr-<number> when the pull request has one.
+      wiki: true
 
   # Not in the needs of Result: a drawing that fails must not hold a merge.
   flow:

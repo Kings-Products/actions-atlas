@@ -1,0 +1,22 @@
+name: wiki-sync
+
+# The wiki branch pr-<number> of a merged pull request is published into the wiki.
+
+on:
+  pull_request:
+    branches: [main, "epic/**"]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  wiki-sync:
+    # Runs trusted code from the base branch and never checks out the PR: it only forwards the number.
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+    uses: Kings-Platform/KingsActions/.github/workflows/wiki-sync.yml@v2
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}

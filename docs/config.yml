@@ -1,10 +1,9 @@
+# Theme of the documentation site. `python -m docs` adds `docs_dir`, `site_dir` and `nav`.
 site_name: Actions Atlas
 site_description: Reference documentation generated from a GitHub Actions repository.
 site_url: https://kings-products.github.io/actions-atlas/
 repo_url: https://github.com/Kings-Products/actions-atlas
 repo_name: Kings-Products/actions-atlas
-docs_dir: docs
-site_dir: build/docs-site
 
 theme:
   language: en
@@ -54,22 +53,3 @@ markdown_extensions:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
-
-nav:
-  - Home: index.md
-  - Getting started: getting-started.md
-  - Features:
-      - What is read: features/index.md
-      - Shared and repository workflows: features/shared-workflows.md
-      - Requirements: features/requirements.md
-      - Handoffs: features/handoffs.md
-      - Styles and embedding: features/styles.md
-  - Actions:
-      - flow-comment: actions/flow-comment.md
-      - The flow command: actions/flow.md
-  - Reference:
-      - Command line: reference/cli.md
-      - Configuration file: reference/configuration.md
-      - JSON model: reference/model.md
-      - Output folder: reference/output.md
-      - Coverage file: reference/coverage.md

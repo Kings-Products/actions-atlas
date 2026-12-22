@@ -1,0 +1,51 @@
+# atlas: repository
+name: site-publish
+
+# Publishes the documentation site on GitHub Pages. Two ways in, same steps:
+# - the release calls it with the tag it has just published;
+# - a person runs it by hand from main to publish a wiki or site fix without a new version.
+# It always runs from main, the only branch the github-pages environment accepts, and builds `ref`.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Code the site is checked against. Keep main: it differs from the latest release only by [NONE] changes. A release tag builds exactly that release"
+        required: true
+        type: string
+        default: main
+  workflow_call:
+    inputs:
+      ref:
+        description: "Branch or tag to build the site from; in a release, the new tag"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page-url }}
+    # One deployment at a time: an older run must not overtake a newer one.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      - id: site
+        name: Publish the documentation
+        uses: Kings-Platform/KingsActions/actions/site-publish@v2
+        with:
+          ref: ${{ inputs.ref }}
+          install: "-e '.[docs]'"
+          command: python -m docs
+          site-dir: build/docs-site
+          wiki: 'true'
+          # Only a release comes right after a merge whose wiki may still be syncing.
+          wiki-wait: ${{ github.event_name != 'workflow_dispatch' }}

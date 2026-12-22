@@ -27,28 +27,15 @@ jobs:
     secrets:
       actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
 
-  site:
-    name: deploy / site
+  deploy:
+    name: deploy
     needs: release
     if: ${{ needs.release.outputs.released == 'true' }}
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.site.outputs.page-url }}
-    concurrency:
-      group: pages-deploy
-      cancel-in-progress: false
-    steps:
-      - id: site
-        name: Publish the documentation
-        uses: Kings-Platform/KingsActions/actions/site-publish@v2
-        with:
-          tag: ${{ needs.release.outputs.tag }}
-          install: "-e '.[docs]'"
-          command: zensical build --clean --strict && python -m unittest discover -s tests -p test_docs.py
-          site-dir: build/docs-site
+    uses: ./.github/workflows/site-publish.yml
+    with:
+      ref: ${{ needs.release.outputs.tag }}
