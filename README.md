@@ -1,7 +1,7 @@
 # Actions Atlas
 
 ![Language](https://img.shields.io/badge/language-Python-blue?logo=python)
-[![License](https://img.shields.io/badge/license-MIT-brightgreen)](./LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](./LICENSE)
 
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
 workflows) and generates a static reference documentation site.
