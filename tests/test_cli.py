@@ -6,7 +6,12 @@ import unittest
 from pathlib import Path
 
 from actions_atlas import __version__
-from actions_atlas.cli import NOT_IMPLEMENTED_EXIT_CODE, USAGE_EXIT_CODE, main
+from actions_atlas.cli import (
+    NOT_IMPLEMENTED_EXIT_CODE,
+    USAGE_EXIT_CODE,
+    WRITE_ERROR_EXIT_CODE,
+    main,
+)
 
 FULL = Path(__file__).parent / "fixtures" / "full"
 
@@ -49,17 +54,30 @@ class BuildStubTests(unittest.TestCase):
 
 
 class InspectTests(unittest.TestCase):
-    def test_prints_the_model_as_json(self):
+    def test_prints_the_model_as_json_and_exits_with_zero(self):
         code, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")
 
-        model = json.loads(out)
         self.assertEqual(code, 0)
+        self.assertIn("git/publish", json.loads(out)["actions"])
+
+    def test_the_model_keeps_its_documented_key_order(self):
+        _, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")
+
         self.assertEqual(
-            list(model),
+            list(json.loads(out)),
             ["repository", "version", "ref", "actions", "workflows", "used_by", "skipped"],
         )
-        self.assertEqual(model["repository"], "fixture/repo")
-        self.assertIn("git/publish", model["actions"])
+
+    def test_the_given_repository_name_is_in_the_model(self):
+        _, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")
+
+        self.assertEqual(json.loads(out)["repository"], "fixture/repo")
+
+    def test_a_folder_inside_another_repository_reports_no_git_facts(self):
+        _, out, _ = run("inspect", str(FULL))
+
+        model = json.loads(out)
+        self.assertEqual((model["repository"], model["version"], model["ref"]), (None, None, None))
 
     def test_indents_the_json_by_one_space(self):
         _, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")
@@ -91,6 +109,58 @@ class InspectTests(unittest.TestCase):
         second = run("inspect", str(FULL))[1]
 
         self.assertEqual(first, second)
+
+    def test_utf8_bytes_are_written_when_the_terminal_encoding_is_ascii(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "action.yml").write_text(
+                "name: café\nruns: {using: composite}\n", encoding="utf-8"
+            )
+            raw = io.BytesIO()
+            stdout = io.TextIOWrapper(raw, encoding="ascii")
+
+            with contextlib.redirect_stdout(stdout):
+                code = main(["inspect", tmp])
+
+        self.assertEqual(code, 0)
+        self.assertIn("café".encode(), raw.getvalue())
+
+    def test_an_output_folder_that_does_not_exist_is_a_write_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = run("inspect", str(FULL), "-o", str(Path(tmp) / "no" / "x.json"))
+
+        self.assertEqual((code, out), (WRITE_ERROR_EXIT_CODE, ""))
+        self.assertIn("cannot write", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_closed_pipe_ends_quietly_with_a_failure_code(self):
+        class ClosedPipe(io.RawIOBase):
+            closed_by_reader = True
+
+            def writable(self):
+                return True
+
+            def write(self, data):
+                if self.closed_by_reader:
+                    raise BrokenPipeError
+                return len(data)
+
+        pipe = ClosedPipe()
+        stdout = io.TextIOWrapper(io.BufferedWriter(pipe), encoding="utf-8")
+        err = io.StringIO()
+
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(err):
+            code = main(["inspect", str(FULL)])
+        pipe.closed_by_reader = False
+
+        self.assertEqual((code, err.getvalue()), (WRITE_ERROR_EXIT_CODE, ""))
+
+    def test_a_repository_that_is_not_owner_and_name_is_a_usage_error(self):
+        for value in ("name", "a/b/c", "a/", "/b", "a b/c", ""):
+            with self.subTest(value):
+                code, _, err = run("inspect", str(FULL), "--repository", value)
+
+                self.assertEqual(code, USAGE_EXIT_CODE)
+                self.assertIn("owner/name", err)
 
     def test_a_missing_folder_is_a_usage_error(self):
         code, _, err = run("inspect", "/no/such/folder")

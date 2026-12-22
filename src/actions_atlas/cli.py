@@ -1,7 +1,10 @@
 """Command line entry point of Actions Atlas."""
 
 import argparse
+import contextlib
 import json
+import os
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,6 +15,16 @@ from .reader import read_repository
 
 NOT_IMPLEMENTED_EXIT_CODE = 2
 USAGE_EXIT_CODE = 2
+WRITE_ERROR_EXIT_CODE = 1
+
+_REPOSITORY_NAME = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
+
+
+def repository_name(text: str) -> str:
+    """Check the `owner/name` form of the `--repository` option and return it unchanged."""
+    if not _REPOSITORY_NAME.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not in the form owner/name")
+    return text
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument(
         "--repository",
         metavar="OWNER/NAME",
+        type=repository_name,
         help="own repository, to recognise its references (default: origin remote)",
     )
     inspect.add_argument(
@@ -48,7 +62,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: The arguments after the program name; defaults to `sys.argv`.
 
     Returns:
-        The exit code: 0 on success, 2 for a usage error or the unimplemented `build`.
+        The exit code: 0 on success, 2 for a usage error or the unimplemented `build`, 1 when the
+        output cannot be written.
     """
     args = build_parser().parse_args(argv)
     if args.command == "inspect":
@@ -67,11 +82,18 @@ def _inspect(repo: Path, output: Path | None, repository: str | None, config: Pa
     except ConfigError as error:
         print(f"actions-atlas: {error}", file=sys.stderr)
         return USAGE_EXIT_CODE
-    text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False) + "\n"
-    if output:
-        output.write_text(text, encoding="utf-8")
-    else:
-        _write_stdout(text)
+    text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n"
+    try:
+        if output:
+            output.write_text(text, encoding="utf-8")
+        else:
+            _write_stdout(text)
+    except BrokenPipeError:
+        _discard_stdout()
+        return WRITE_ERROR_EXIT_CODE
+    except OSError as error:
+        print(f"actions-atlas: cannot write {output or 'stdout'}: {error}", file=sys.stderr)
+        return WRITE_ERROR_EXIT_CODE
     return 0
 
 
@@ -80,5 +102,13 @@ def _write_stdout(text: str) -> None:
     stream = getattr(sys.stdout, "buffer", None)
     if stream is not None:
         stream.write(text.encode("utf-8"))
+        stream.flush()
     else:
         sys.stdout.write(text)
+        sys.stdout.flush()
+
+
+def _discard_stdout() -> None:
+    """Point stdout at the null device so the flush at exit does not fail on a closed pipe."""
+    with contextlib.suppress(OSError, ValueError):
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
