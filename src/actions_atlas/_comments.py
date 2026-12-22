@@ -80,15 +80,17 @@ def _comment_block(lines: list[str], start: int) -> tuple[list[str], int | None]
     """Read comments from `start` up to the first line of content.
 
     Returns:
-        The text of each comment line and the index of the line that ended the block, or None when
-        the file ended first.
+        The text of each comment line, empty for an empty line, and the index of the line that
+        ended the block, or None when the file ended first.
     """
     block: list[str] = []
     for index in range(start, len(lines)):
         line = lines[index].rstrip()
         if line.startswith("#"):
             block.append(_CLOSING_FRAME.sub("", line.lstrip("#")).strip())
-        elif line and line != "---":
+        elif not line:
+            block.append("")
+        elif line != "---":
             return block, index
     return block, None
 

@@ -138,6 +138,16 @@ class LicenceHeaderTests(unittest.TestCase):
 
                 self.assertEqual(comment(text), "Real description.")
 
+    def test_a_description_an_empty_line_away_from_a_notice_is_kept(self):
+        for header in (APACHE, MIT, "# SPDX-License-Identifier: MIT\n", "# DO NOT EDIT\n"):
+            with self.subTest(header.splitlines()[0]):
+                text = header + "\n# Real description.\non: push\n"
+
+                self.assertEqual(comment(text), "Real description.")
+
+    def test_an_empty_line_splits_paragraphs(self):
+        self.assertEqual(comment("# One.\n\n# Two.\non: push\n"), "One.\n\nTwo.")
+
     def test_a_description_that_starts_with_the_word_copyright_is_kept(self):
         self.assertEqual(
             comment("# Copyright Check runs on every PR.\non: push\n"),
