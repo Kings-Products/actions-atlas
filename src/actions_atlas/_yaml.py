@@ -37,6 +37,7 @@ _REPLACED_TAGS = frozenset(
 
 # A tree that aliases expand past this many values is an attack, not a workflow.
 MAX_NODES = 500_000
+MAX_DEPTH = 200
 
 
 class ParseError(Exception):
@@ -86,6 +87,7 @@ def load_yaml(text: str) -> Any:
         ParseError: The text is not valid YAML, or is nested too deeply to read.
     """
     try:
+        _check_depth(text)
         return yaml.load(text, Loader=_Yaml12Loader)
     except yaml.YAMLError as error:
         message = str(error).strip()
@@ -93,6 +95,32 @@ def load_yaml(text: str) -> Any:
         raise ParseError(f"invalid YAML: {detail}") from error
     except (RecursionError, ValueError) as error:
         raise ParseError(f"unreadable: {error or type(error).__name__}") from error
+
+
+def _check_depth(text: str) -> None:
+    """Refuse a document nested past `MAX_DEPTH` before it is built.
+
+    Building a tree recurses once per level, and a deep enough one overflows the C stack of the
+    interpreter, which a `RecursionError` cannot catch. The events of the parser are flat, so
+    counting their starts and ends costs no recursion.
+
+    Raises:
+        ParseError: The nesting is too deep.
+        yaml.YAMLError: The text is not valid YAML.
+    """
+    loader = _Yaml12Loader(text)
+    depth = 0
+    try:
+        while loader.check_event():
+            event = loader.get_event()
+            if isinstance(event, yaml.CollectionStartEvent):
+                depth += 1
+                if depth > MAX_DEPTH:
+                    raise ParseError("nested too deeply")
+            elif isinstance(event, yaml.CollectionEndEvent):
+                depth -= 1
+    finally:
+        loader.dispose()
 
 
 def load_mapping(path: Path) -> tuple[dict[Any, Any], str]:

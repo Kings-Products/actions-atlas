@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from actions_atlas._yaml import MAX_NODES, ParseError, jsonable, load_mapping, load_yaml
+from actions_atlas._yaml import MAX_DEPTH, MAX_NODES, ParseError, jsonable, load_mapping, load_yaml
 
 
 class LoadMappingTests(unittest.TestCase):
@@ -111,6 +111,25 @@ class Yaml12Tests(unittest.TestCase):
     def test_broken_yaml_is_a_parse_error(self):
         with self.assertRaisesRegex(ParseError, "^invalid YAML: "):
             load_yaml("a: [x\n")
+
+    def test_a_document_nested_far_past_any_stack_is_refused_in_every_syntax(self):
+        depth = 100_000
+        for name, text in (
+            ("flow", "[" * depth),
+            ("closed flow", "[" * depth + "]" * depth),
+            ("block sequence", "- " * depth + "x"),
+            ("complex key", "? " * depth + "x"),
+            ("flow mapping", "{a: " * depth),
+        ):
+            with self.subTest(name), self.assertRaises(ParseError):
+                load_yaml(text)
+
+    def test_the_depth_limit_is_inclusive(self):
+        self.assertEqual(
+            load_yaml("[" * MAX_DEPTH + "]" * MAX_DEPTH), eval("[" * MAX_DEPTH + "]" * MAX_DEPTH)
+        )
+        with self.assertRaisesRegex(ParseError, "nested too deeply"):
+            load_yaml("[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1))
 
     def test_a_document_nested_past_the_recursion_limit_is_a_parse_error(self):
         with self.assertRaises(ParseError):
