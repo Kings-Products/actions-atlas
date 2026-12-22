@@ -55,6 +55,26 @@ class CatalogTests(SiteCase):
 
         self.assertEqual(sorted(set(rows)), ["actions/a.html", "workflows/w.html"])
 
+    def test_a_row_carries_the_input_names_of_its_page_for_the_search(self):
+        site = self.build(
+            {
+                "actions/a/action.yml": ACTION.replace(
+                    "runs:", "inputs: {token: {}, dry-run: {}}\nruns:"
+                ),
+                ".github/workflows/w.yml": (
+                    "name: W\non:\n  workflow_call:\n    inputs: {channel: {type: string}}\n"
+                    "jobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: x}]}\n"
+                ),
+            }
+        )
+
+        rows = {
+            e.attrs["href"]: e.attrs["data-inputs"]
+            for e in read_page(site, "index.html").find("a", cls="cat-row")
+        }
+
+        self.assertEqual(rows, {"actions/a.html": "token dry-run", "workflows/w.html": "channel"})
+
 
 if __name__ == "__main__":
     unittest.main()

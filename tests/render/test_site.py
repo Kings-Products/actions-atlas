@@ -228,6 +228,20 @@ class EscapingTests(SiteCase):
         self.assertEqual(len(rows), 3)
 
 
+class SidebarTitleTests(SiteCase):
+    def test_a_sidebar_link_and_folder_carry_their_full_name_as_a_title(self):
+        site = self.build(FULL_FILES)
+
+        page = read_page(site, "actions/build.html")
+
+        links = [
+            e for e in page.find("a", cls="sb-link") if e.attrs.get("href", "").endswith("tag.html")
+        ]
+        folders = page.find("span", cls="label")
+        self.assertEqual([e.attrs.get("title") for e in links], ["git/tag", "git/untag"])
+        self.assertIn("git/", [e.attrs.get("title") for e in folders])
+
+
 class EveryPayloadSpotTests(SiteCase):
     """Repository text in the places the other hostile tests never reach."""
 
