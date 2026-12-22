@@ -1,3 +1,5 @@
+import time
+import tracemalloc
 import unittest
 from typing import ClassVar
 from unittest import mock
@@ -230,10 +232,18 @@ class UnreadableTests(FlowCase):
         self.assertEqual([d.state for d in diffs], [ChangeState.UNREADABLE])
         self.assertIn("base: invalid YAML", diffs[0].note)
 
-    def test_a_file_unreadable_on_one_side_hides_the_same_stem_on_the_other(self):
-        diffs = self.compare({"w.yml": BASE}, {"w.yaml": self.BAD})
+    def test_a_file_unreadable_on_one_side_hides_only_the_same_file_name_on_the_other(self):
+        diffs = self.compare(
+            {"w.yml": BASE}, {"w.yml": BASE.replace("make", "m"), "w.yaml": self.BAD}
+        )
 
-        self.assertEqual([d.state for d in diffs], [ChangeState.UNREADABLE])
+        self.assertEqual(
+            sorted((d.source, d.state) for d in diffs),
+            [
+                (".github/workflows/w.yaml", ChangeState.UNREADABLE),
+                (".github/workflows/w.yml", ChangeState.CHANGED),
+            ],
+        )
 
     def test_readable_files_are_still_compared(self):
         diffs = self.compare(
@@ -277,8 +287,102 @@ class ComparisonTests(FlowCase):
 
         self.assertEqual(
             [(d.key, d.renamed_from) for d in diffs],
-            [("c", ".github/workflows/a.yml"), ("d", ".github/workflows/b.yml")],
+            [("c.yml", ".github/workflows/a.yml"), ("d.yml", ".github/workflows/b.yml")],
         )
+
+
+class SpellingTests(FlowCase):
+    CHANGED = BASE.replace("make", "make all")
+
+    def test_adding_a_yaml_next_to_a_yml_does_not_hide_the_changes_of_the_yml(self):
+        diffs = self.compare({"a.yml": BASE}, {"a.yml": self.CHANGED, "a.yaml": BASE})
+
+        self.assertEqual(
+            sorted((d.source, d.state) for d in diffs),
+            [
+                (".github/workflows/a.yaml", ChangeState.ADDED),
+                (".github/workflows/a.yml", ChangeState.CHANGED),
+            ],
+        )
+
+    def test_a_changed_extension_with_changed_content_is_one_renamed_workflow(self):
+        diffs = self.compare({"w.yml": BASE}, {"w.yaml": self.CHANGED})
+
+        self.assertEqual(len(diffs), 1)
+        self.assertEqual(diffs[0].renamed_from, ".github/workflows/w.yml")
+        self.assertEqual(diffs[0].state, ChangeState.CHANGED)
+        self.assertEqual(states(diffs[0])["build"], (ChangeState.CHANGED, ("steps changed",)))
+
+    def test_two_workflows_of_the_same_stem_that_both_stay_are_not_paired(self):
+        diffs = self.compare({"a.yml": BASE, "a.yaml": BASE}, {"a.yml": BASE, "a.yaml": BASE})
+
+        self.assertEqual(diffs, [])
+
+
+class WorkflowNameTests(FlowCase):
+    def test_a_change_of_only_the_workflow_name_is_reported(self):
+        diff = self.compare_one(BASE, BASE.replace("name: W", "name: Renamed"))
+
+        self.assertEqual(diff.settings_changed, ("name",))
+        self.assertEqual(diff.name, "Renamed")
+
+    def test_a_workflow_without_a_name_shows_the_file_name_without_extension(self):
+        diff = self.compare({}, {"w.yml": BASE.replace("name: W\n", "")})[0]
+
+        self.assertEqual(diff.name, "w")
+
+
+class AliasTests(FlowCase):
+    def test_a_long_text_aliased_many_times_is_compared_in_little_memory(self):
+        big = "x" * 100_000
+        steps = "".join("      - run: *big\n" for _ in range(4000))
+        base = f"on: push\njobs:\n  a:\n    steps:\n      - run: &big {big}\n{steps}"
+        head = base + "      - run: other\n"
+
+        tracemalloc.start()
+        diff = self.compare_one(base, head)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+
+        self.assertEqual(states(diff)["a"], (ChangeState.CHANGED, ("4001 steps -> 4002 steps",)))
+        self.assertLess(peak, 60_000_000)
+
+    def test_a_long_text_repeated_is_hashed_once_not_once_per_alias(self):
+        big = "x" * 1_000_000
+        value = [big for _ in range(5000)]
+        started = time.monotonic()
+
+        _flowdiff._digest(value)
+
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_nested_aliases_that_expand_exponentially_are_refused_by_the_reader(self):
+        levels = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
+        for n in range(1, 12):
+            previous = f"*a{n - 1}"
+            levels.append(f"a{n}: &a{n} [{', '.join([previous] * 10)}]")
+        text = "on: push\nx:\n  " + "\n  ".join(levels) + "\njobs: {}\n"
+        started = time.monotonic()
+
+        diffs = self.compare({"w.yml": BASE}, {"w.yml": text})
+
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual([d.state for d in diffs], [ChangeState.UNREADABLE])
+        self.assertIn("too many values", diffs[0].note)
+
+
+class DigestTests(unittest.TestCase):
+    def test_values_that_python_calls_equal_but_yaml_does_not_have_different_digests(self):
+        for a, b in ((True, 1), (1, 1.0), (1, "1"), (None, ""), ([], {}), ([1], ["1"])):
+            with self.subTest((a, b)):
+                self.assertNotEqual(_flowdiff._digest(a), _flowdiff._digest(b))
+
+    def test_the_order_of_keys_does_not_matter_but_the_order_of_a_list_does(self):
+        self.assertEqual(_flowdiff._digest({"a": 1, "b": 2}), _flowdiff._digest({"b": 2, "a": 1}))
+        self.assertNotEqual(_flowdiff._digest([1, 2]), _flowdiff._digest([2, 1]))
+
+    def test_a_long_text_is_told_from_another_of_the_same_length(self):
+        self.assertNotEqual(_flowdiff._digest("a" * 100), _flowdiff._digest("a" * 99 + "b"))
 
 
 class VersionLabelTests(unittest.TestCase):
@@ -446,6 +550,17 @@ class StepDiffTests(unittest.TestCase):
         result = diff_steps(["text", None], [1, {"run": "x"}])
 
         self.assertTrue(result)
+
+
+
+class DigestTests(unittest.TestCase):
+    def test_a_long_text_repeated_by_an_alias_is_hashed_once(self):
+        text = "x" * 1000
+
+        with mock.patch.object(_flowdiff, "_text_digest", return_value=b"d") as hashed:
+            _flowdiff._digest([text] * 50)
+
+        hashed.assert_called_once_with(text)
 
 
 if __name__ == "__main__":

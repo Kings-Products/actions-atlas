@@ -148,6 +148,17 @@ class FlowTests(unittest.TestCase):
 
         self.assertEqual((code, out), (0, ""))
 
+    def test_flow_never_lets_a_file_name_start_a_workflow_command(self):
+        name = "x\n::error::boom\n::set-output name=a::b.yml"
+        (self.repo / ".github" / "workflows" / name).write_text("jobs: [\n", encoding="utf-8")
+
+        code, _, err = run("flow", str(self.repo), "--base", "HEAD")
+
+        self.assertEqual(code, 0)
+        self.assertTrue(err.strip())
+        for line in err.splitlines():
+            self.assertTrue(line.startswith("actions-atlas: "), line)
+
     def test_flow_requires_a_base(self):
         code, _, err = run("flow", str(self.repo))
 

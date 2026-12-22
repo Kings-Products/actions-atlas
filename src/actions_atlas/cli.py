@@ -200,8 +200,8 @@ def _flow(args: argparse.Namespace) -> int:
     diffs = diff_sides(read_side(base), read_side(head))
     for diff in diffs:
         if diff.state is ChangeState.UNREADABLE:
-            note = " ".join(diff.note.split())
-            print(f"actions-atlas: could not read {diff.source}: {note}", file=sys.stderr)
+            message = f"actions-atlas: could not read {diff.source}: {diff.note}"
+            print(" ".join(message.split()), file=sys.stderr)
     return _write_text(render_comment(diffs), args.output)
 
 

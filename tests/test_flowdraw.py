@@ -429,6 +429,40 @@ class UnknownNeedsTests(FlowCase):
         self.assertNotIn("unknown", render_diagram(self.compare({}, {"w.yml": head})[0]))
 
 
+class RemovedJobNeedsTests(FlowCase):
+    def edges(self, text: str) -> list[str]:
+        return [line.strip() for line in text.splitlines() if "->" in line]
+
+    def test_a_job_that_still_needs_a_job_removed_since_has_no_edge_from_it(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  b: {needs: a, runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertEqual(self.edges(text), ["t0 -.-> j1", "t0 --> j2"])
+        self.assertIn(
+            "<b>b</b><br/>1 step<br/>needs unknown job", text.replace("0 steps", "1 step")
+        )
+
+    def test_a_removed_job_keeps_its_needs_on_other_removed_jobs(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  c: {runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertIn("j2 -.-> j3", self.edges(text))
+        self.assertNotIn("unknown", text.split("<b>b</b>")[1].splitlines()[0])
+
+    def test_a_removed_job_may_need_a_job_that_is_still_there(self):
+        base = "on: push\njobs:\n  a: {runs-on: x}\n  b: {needs: a, runs-on: x}\n"
+        head = "on: push\njobs:\n  a: {runs-on: x}\n"
+
+        text = render_diagram(self.compare_one(base, head))
+
+        self.assertIn("j1 -.-> j2", self.edges(text))
+        self.assertNotIn("unknown", text)
+
+
 class TriggerTextTests(FlowCase):
     def test_branches_written_as_plain_text_are_shown(self):
         head = "on: {push: {branches: main}}\njobs:\n  a: {runs-on: x}\n"

@@ -5,6 +5,7 @@ attribute runs) and nothing is written to disk: only the regular `.yml` and `.ya
 inside `.github/workflows` are read, through the hardened git call.
 """
 
+import os
 from pathlib import Path
 
 from . import _gitinfo
@@ -58,7 +59,7 @@ def _entries(listing: bytes):
         fields = head.decode("ascii", errors="replace").split()
         if len(fields) != 4 or fields[0] not in _REGULAR_MODES or fields[1] != "blob":
             continue
-        name = clean_name(raw_path.decode("utf-8", errors="replace").rsplit("/", 1)[-1])
+        name = clean_name(os.fsdecode(raw_path).rsplit("/", 1)[-1])
         if not is_workflow_name(name):
             continue
         if not fields[3].isdigit():

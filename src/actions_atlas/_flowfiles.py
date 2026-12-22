@@ -16,6 +16,7 @@ from .model import Workflow
 
 MAX_FILE_BYTES = 1_048_576
 MAX_TOTAL_BYTES = 8_388_608
+MAX_FILES = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +31,7 @@ class WorkflowFile:
 
 @dataclass(slots=True)
 class Side:
-    """The readable workflows of one version, by file name without extension, and the others."""
+    """The readable workflows of one version, by file name, and the others."""
 
     workflows: dict[str, Workflow] = field(default_factory=dict)
     unreadable: dict[str, str] = field(default_factory=dict)
@@ -38,8 +39,16 @@ class Side:
 
 
 def clean_name(name: str) -> str:
-    """Make a file name printable: a byte sequence that is not UTF-8 is replaced, not kept."""
-    return name.encode("utf-8", errors="replace").decode("utf-8")
+    """Make a file name printable, the same way whichever side it was read from.
+
+    The working tree gives a name whose undecodable bytes are lone surrogates, git gives bytes: both
+    end as the same text, with U+FFFD for each byte that is not UTF-8.
+    """
+    try:
+        raw = name.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:
+        raw = name.encode("utf-8", errors="replace")
+    return raw.decode("utf-8", errors="replace")
 
 
 def is_workflow_name(name: str) -> bool:
@@ -48,11 +57,13 @@ def is_workflow_name(name: str) -> bool:
 
 
 def within_limits(sizes: list[tuple[str, int]]) -> dict[str, str]:
-    """Return the reason each file that exceeds a size cap is not taken; names in sorted order."""
+    """Return the reason each file beyond a cap is not taken; names in sorted order."""
     refused: dict[str, str] = {}
     total = 0
-    for name, size in sorted(sizes):
-        if size > MAX_FILE_BYTES:
+    for index, (name, size) in enumerate(sorted(sizes)):
+        if index >= MAX_FILES:
+            refused[name] = f"more than {MAX_FILES} workflow files"
+        elif size > MAX_FILE_BYTES:
             refused[name] = f"larger than {MAX_FILE_BYTES} bytes"
         elif total + size > MAX_TOTAL_BYTES:
             refused[name] = f"the workflow files together exceed {MAX_TOTAL_BYTES} bytes"
@@ -98,19 +109,14 @@ def drop_unchanged(
 def read_side(files: list[WorkflowFile]) -> Side:
     """Parse the files with workflow discovery; a file that cannot be parsed goes to `unreadable`.
 
-    When `a.yml` and `a.yaml` both exist the `.yml` one is read, as in discovery.
+    `a.yml` and `a.yaml` are two workflows: each is keyed by its whole file name.
     """
     side = Side()
-    claimed: dict[str, str] = {}
-    for file in sorted(files, key=lambda f: (Path(f.name).stem, Path(f.name).suffix != ".yml")):
-        key = Path(file.name).stem
+    for file in sorted(files, key=lambda f: f.name):
         try:
             if file.content is None:
                 raise ParseError(file.reason)
-            if key in claimed:
-                raise ParseError(f"same key as {claimed[key]}")
-            claimed[key] = file.name
-            side.workflows[key] = parse_workflow(file.content, f"{WORKFLOWS_DIR}/{file.name}")
+            side.workflows[file.name] = parse_workflow(file.content, f"{WORKFLOWS_DIR}/{file.name}")
         except ParseError as error:
             side.unreadable[file.name] = str(error)
     return side

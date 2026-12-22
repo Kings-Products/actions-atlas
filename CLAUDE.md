@@ -23,7 +23,7 @@ prints the JSON model, `build` renders the site.
 | `_requirements.py` | What the caller must provide besides inputs: environment variables and token permissions, from the description |
 | `_rules.py` | Declarative rule table and the `actions-atlas.yml` config |
 | `_gitinfo.py` | `version`, `ref`, the default branch and the repository name from git; `git_bytes`, the one hardened git call |
-| `_flowfiles.py` | The workflow files of one side of `flow` (`working_files`, size caps, `read_side` through workflow discovery; `Side` holds the readable and the unreadable) |
+| `_flowfiles.py` | The workflow files of one side of `flow` (`working_files`, size and count caps, `drop_unchanged`, `read_side` through workflow discovery, one workflow per whole file name; `Side` holds the readable and the unreadable) |
 | `_gitsnapshot.py` | `base_files`: the regular workflow blobs of a git ref, read in memory (no checkout, nothing written; a failed or missing read is a `RefError`) |
 | `_flowdiff.py` | `diff_sides`: compares two sides per workflow, job and step (tables of tracked fields, ordered step matching, renames, unreadable files) |
 | `_flowdraw.py` | `render_diagram`: one vertical Mermaid flowchart per workflow diff; `escape` is the only way text reaches a label |

@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,17 @@ class WorkingFilesTests(unittest.TestCase):
         self.assertEqual(files["a.yml"].content, b"1234")
         self.assertIsNone(files["b.yml"].content)
 
+    def test_more_files_than_the_cap_are_listed_without_content(self):
+        for name in ("a.yml", "b.yml", "c.yml"):
+            (self.folder / name).write_bytes(OK)
+
+        with mock.patch.object(_flowfiles, "MAX_FILES", 2):
+            files = {file.name: file for file in working_files(self.repo)}
+
+        self.assertEqual(files["b.yml"].content, OK)
+        self.assertIsNone(files["c.yml"].content)
+        self.assertIn("more than 2", files["c.yml"].reason)
+
     def test_a_file_that_cannot_be_read_is_listed_with_the_reason(self):
         path = self.folder / "a.yml"
         path.write_bytes(OK)
@@ -97,6 +109,18 @@ class WorkingFilesTests(unittest.TestCase):
 
 
 class WithinLimitsTests(unittest.TestCase):
+    def test_files_beyond_the_count_cap_are_refused_in_name_order(self):
+        sizes = [(f"w{n:03}.yml", 1) for n in range(_flowfiles.MAX_FILES + 2)]
+
+        refused = within_limits(sizes)
+
+        self.assertEqual(list(refused), ["w500.yml", "w501.yml"])
+        self.assertIn("more than 500", refused["w500.yml"])
+
+    def test_the_count_cap_reaches_both_sides_alike(self):
+        with mock.patch.object(_flowfiles, "MAX_FILES", 1):
+            self.assertEqual(list(within_limits([("a.yml", 1), ("b.yml", 1)])), ["b.yml"])
+
     def test_a_file_exactly_at_the_cap_is_taken_and_one_byte_more_is_not(self):
         refused = within_limits(
             [("a", _flowfiles.MAX_FILE_BYTES), ("b", _flowfiles.MAX_FILE_BYTES + 1)]
@@ -111,8 +135,18 @@ class WithinLimitsTests(unittest.TestCase):
 
 
 class CleanNameTests(unittest.TestCase):
+    def test_a_name_gives_the_same_text_from_the_working_tree_and_from_git(self):
+        from_working_tree = clean_name(os.fsdecode(b"a\xffb.yml"))
+        from_git = clean_name(b"a\xffb.yml".decode("utf-8", errors="replace"))
+
+        self.assertEqual(from_working_tree, "a\ufffdb.yml")
+        self.assertEqual(from_working_tree, from_git)
+
+    def test_a_surrogate_that_is_not_an_escaped_byte_is_still_printable(self):
+        clean_name("a\ud800b.yml").encode("utf-8")
+
     def test_a_lone_surrogate_becomes_a_replacement_character(self):
-        self.assertEqual(clean_name("a\udcffb.yml"), "a?b.yml")
+        self.assertEqual(clean_name("a\udcffb.yml"), "a\ufffdb.yml")
 
     def test_a_plain_name_is_unchanged(self):
         self.assertEqual(clean_name("ci.yml"), "ci.yml")
@@ -132,11 +166,11 @@ class DropUnchangedTests(unittest.TestCase):
 
 
 class ReadSideTests(unittest.TestCase):
-    def test_workflows_are_keyed_by_the_file_name_without_extension(self):
+    def test_workflows_are_keyed_by_the_whole_file_name(self):
         side = read_side([WorkflowFile("ci.yml", OK), WorkflowFile("rel.yaml", OK)])
 
-        self.assertEqual(sorted(side.workflows), ["ci", "rel"])
-        self.assertEqual(side.workflows["ci"].source, ".github/workflows/ci.yml")
+        self.assertEqual(sorted(side.workflows), ["ci.yml", "rel.yaml"])
+        self.assertEqual(side.workflows["ci.yml"].source, ".github/workflows/ci.yml")
         self.assertEqual(side.unreadable, {})
 
     def test_a_file_that_is_not_valid_yaml_is_unreadable_not_missing(self):
@@ -155,11 +189,11 @@ class ReadSideTests(unittest.TestCase):
 
         self.assertEqual(side.unreadable, {"a.yml": "larger than 5 bytes"})
 
-    def test_when_both_spellings_exist_the_yml_is_read_and_the_yaml_is_not(self):
+    def test_both_spellings_of_a_name_are_two_workflows(self):
         side = read_side([WorkflowFile("a.yaml", OK), WorkflowFile("a.yml", OK)])
 
-        self.assertEqual(side.workflows["a"].source, ".github/workflows/a.yml")
-        self.assertEqual(side.unreadable, {"a.yaml": "same key as a.yml"})
+        self.assertEqual(sorted(side.workflows), ["a.yaml", "a.yml"])
+        self.assertEqual(side.unreadable, {})
 
 
 if __name__ == "__main__":

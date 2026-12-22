@@ -4,7 +4,7 @@ Only what changes the shape of a run counts: formatting and comments never reach
 never show up here. Which job fields count, and how each change is worded, is one table.
 """
 
-import json
+import hashlib
 import re
 from bisect import bisect_left
 from collections import defaultdict, deque
@@ -79,14 +79,54 @@ class WorkflowDiff:
 
 
 MAX_REF_WIDTH = 60
+_LONG_TEXT = 64
 MAX_LCS_CELLS = 250_000
 """Largest table the identical-step pairing may fill; beyond it the pairing is greedy."""
 _SHA = re.compile(r"[0-9a-f]{40}")
 
 
-def _text(value: Any) -> str:
-    """The value as JSON text, so `true` and `1`, or `"1"` and `1`, are different."""
-    return json.dumps(value, sort_keys=True, default=str)
+def _digest(value: Any) -> bytes:
+    """A fingerprint of a value that tells `true` from `1` and `1` from `"1"`, in constant space.
+
+    The value is walked, never rendered, and a long string is hashed once however many times an
+    alias repeats it: the walk is bounded by the number of values, which the YAML reader already
+    caps (`MAX_NODES`), and its memory by the nesting depth.
+    """
+    hasher = hashlib.sha256()
+    texts: dict[str, bytes] = {}
+
+    def feed(item: Any) -> None:
+        if isinstance(item, bool | int | float):
+            hasher.update(f"{type(item).__name__}:{item!r};".encode())
+        elif item is None:
+            hasher.update(b"n;")
+        elif isinstance(item, str):
+            if len(item) > _LONG_TEXT:
+                if item not in texts:
+                    texts[item] = _text_digest(item)
+                hasher.update(b"L" + texts[item])
+            else:
+                hasher.update(f"s{len(item)}:".encode() + item.encode("utf-8", "surrogatepass"))
+        elif isinstance(item, dict):
+            hasher.update(b"{")
+            for key in sorted(item, key=str):
+                feed(str(key))
+                feed(item[key])
+            hasher.update(b"}")
+        elif isinstance(item, list):
+            hasher.update(b"[")
+            for element in item:
+                feed(element)
+            hasher.update(b"]")
+        else:
+            hasher.update(f"o{item}".encode())
+
+    feed(value)
+    return hasher.digest()
+
+
+def _text_digest(text: str) -> bytes:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest()
 
 
 def _fixed(label: str) -> Callable[[Any, Any], str]:
@@ -132,7 +172,7 @@ def _changes(old: YamlMapping, new: YamlMapping, table: Table) -> tuple[str, ...
 
     def differs(key: str) -> bool:
         normal = _NORMAL.get(key, lambda value: value)
-        return _text(normal(old.get(key))) != _text(normal(new.get(key)))
+        return _digest(normal(old.get(key))) != _digest(normal(new.get(key)))
 
     labels = [label(old.get(key), new.get(key)) for key, label in table if differs(key)]
     others = (old.keys() | new.keys()) - {key for key, _ in table}
@@ -170,9 +210,8 @@ def diff_sides(base: Side, head: Side) -> list[WorkflowDiff]:
     renamed with the same content is one entry, not a removal and an addition.
     """
     bad = base.unreadable.keys() | head.unreadable.keys()
-    stems = {Path(name).stem for name in bad}
-    old = {key: wf for key, wf in base.workflows.items() if key not in stems}
-    new = {key: wf for key, wf in head.workflows.items() if key not in stems}
+    old = {key: wf for key, wf in base.workflows.items() if key not in bad}
+    new = {key: wf for key, wf in head.workflows.items() if key not in bad}
     renames = _renames(old, new)
     diffs = [_unreadable(name, base, head) for name in sorted(bad)]
     for key in sorted(old.keys() | new.keys()):
@@ -186,19 +225,28 @@ def diff_sides(base: Side, head: Side) -> list[WorkflowDiff]:
 
 
 def _renames(old: dict[str, Workflow], new: dict[str, Workflow]) -> dict[str, str]:
-    """Pair each added workflow with a removed one of identical content, in key order."""
-    removed: dict[str, list[str]] = {}
-    for key in sorted(old.keys() - new.keys()):
-        removed.setdefault(_signature(old[key]), []).append(key)
+    """Pair each added workflow with a removed one: of identical content, else of the same stem.
+
+    Pairs go in key order. The second kind is a file whose extension changed together with its
+    content (`w.yml` to `w.yaml`), compared as one workflow.
+    """
+    gone = sorted(old.keys() - new.keys())
+    by_content: dict[bytes, list[str]] = {}
+    for key in gone:
+        by_content.setdefault(_signature(old[key]), []).append(key)
     renames = {}
     for key in sorted(new.keys() - old.keys()):
-        if candidates := removed.get(_signature(new[key])):
+        if candidates := by_content.get(_signature(new[key])):
             renames[key] = candidates.pop(0)
+    left = {Path(key).stem: key for key in gone if key not in renames.values()}
+    for key in sorted(new.keys() - old.keys() - renames.keys()):
+        if Path(key).stem in left:
+            renames[key] = left.pop(Path(key).stem)
     return renames
 
 
-def _signature(workflow: Workflow) -> str:
-    return _text([workflow.name, _events(workflow.on), workflow.jobs, workflow.settings])
+def _signature(workflow: Workflow) -> bytes:
+    return _digest([workflow.name, _events(workflow.on), workflow.jobs, workflow.settings])
 
 
 def _unreadable(name: str, base: Side, head: Side) -> WorkflowDiff:
@@ -220,8 +268,10 @@ def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> Work
     if new is None:
         return _whole(key, shown, ChangeState.REMOVED, "removed")
     jobs = _diff_jobs(old.jobs, new.jobs)
-    trigger_changed = _text(_events(old.on)) != _text(_events(new.on))
+    trigger_changed = _digest(_events(old.on)) != _digest(_events(new.on))
     settings = _changes(old.settings, new.settings, _WORKFLOW_FIELDS)
+    if old.name != new.name:
+        settings = ("name", *settings)
     renamed_from = old.source if old.source != new.source else None
     if not (
         trigger_changed
@@ -233,7 +283,7 @@ def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> Work
     return WorkflowDiff(
         key,
         ChangeState.CHANGED,
-        shown.name or key,
+        shown.name or Path(key).stem,
         shown.source,
         shown.on,
         tuple(jobs),
@@ -245,7 +295,9 @@ def _diff_workflow(key: str, old: Workflow | None, new: Workflow | None) -> Work
 
 def _whole(key: str, workflow: Workflow, state: ChangeState, label: str) -> WorkflowDiff:
     jobs = tuple(JobDiff(job_id, state, (label,), job) for job_id, job in workflow.jobs.items())
-    return WorkflowDiff(key, state, workflow.name or key, workflow.source, workflow.on, jobs)
+    return WorkflowDiff(
+        key, state, workflow.name or Path(key).stem, workflow.source, workflow.on, jobs
+    )
 
 
 def _diff_jobs(old: dict[str, YamlMapping], new: dict[str, YamlMapping]) -> list[JobDiff]:
@@ -266,7 +318,7 @@ def _diff_jobs(old: dict[str, YamlMapping], new: dict[str, YamlMapping]) -> list
 def _diff_job(job_id: str, old: YamlMapping, new: YamlMapping) -> JobDiff:
     labels = _changes(old, new, _JOB_FIELDS)
     state = ChangeState.CHANGED if labels else ChangeState.UNCHANGED
-    changed = _text(old.get("steps")) != _text(new.get("steps"))
+    changed = _digest(old.get("steps")) != _digest(new.get("steps"))
     steps = diff_steps(old.get("steps"), new.get("steps")) if changed else ()
     return JobDiff(job_id, state, labels, new, steps)
 
@@ -333,7 +385,7 @@ def _pair_identical(old: list[YamlMapping], new: list[YamlMapping]) -> dict[int,
     The common start and end first, then the longest common run of what is between them (greedy,
     in order, past `MAX_LCS_CELLS`).
     """
-    a, b = [_text(step) for step in old], [_text(step) for step in new]
+    a, b = [_digest(step) for step in old], [_digest(step) for step in new]
     start = 0
     while start < min(len(a), len(b)) and a[start] == b[start]:
         start += 1
@@ -347,11 +399,11 @@ def _pair_identical(old: list[YamlMapping], new: list[YamlMapping]) -> dict[int,
     return pairs
 
 
-def _common_run(a: list[str], b: list[str], rows: range, columns: range) -> dict[int, int]:
+def _common_run(a: list[bytes], b: list[bytes], rows: range, columns: range) -> dict[int, int]:
     if not rows or not columns:
         return {}
     if len(rows) * len(columns) > MAX_LCS_CELLS:
-        free: dict[str, deque[int]] = defaultdict(deque)
+        free: dict[bytes, deque[int]] = defaultdict(deque)
         for i in rows:
             free[a[i]].append(i)
         return {j: free[b[j]].popleft() for j in columns if free[b[j]]}

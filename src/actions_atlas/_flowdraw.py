@@ -73,10 +73,11 @@ def render_diagram(diff: WorkflowDiff) -> str | None:
     classes: dict[ChangeState, list[str]] = {state: [] for state in _CLASSES}
     if diff.trigger_changed:
         classes[ChangeState.CHANGED].append("t0")
-    needs = _drawn_needs(order, ids)
+    heads = {job.job_id for job in order if job.state is not ChangeState.REMOVED}
+    needs = _drawn_needs(order, ids, heads)
     for job in order:
         node = ids[job.job_id]
-        unknown = any(need not in ids for need in _needs(job.job))
+        unknown = any(need not in _known(job, ids, heads) for need in _needs(job.job))
         if job.steps:
             lines += _subgraph(job, node, classes, unknown)
         else:
@@ -151,10 +152,25 @@ def step_title(step: dict[str, Any]) -> str:
     return first.strip() or "step"
 
 
-def _drawn_needs(order: list[JobDiff], ids: dict[str, str]) -> dict[str, list[str]]:
+def _known(job: JobDiff, ids: dict[str, str], heads: set[str]) -> dict[str, str] | set[str]:
+    """The jobs a `needs` may name: those of the file the job is written in.
+
+    A removed job is written in the base, where every drawn job but the new ones existed; any other
+    job is written in the head, so a job removed since is not there to be needed.
+    """
+    return ids if job.state is ChangeState.REMOVED else heads
+
+
+def _drawn_needs(
+    order: list[JobDiff], ids: dict[str, str], heads: set[str]
+) -> dict[str, list[str]]:
     """Return the `needs` of each job without those another need already implies (A, B, B -> A)."""
     direct = {
-        job.job_id: [n for n in dict.fromkeys(_needs(job.job)) if n in ids and n != job.job_id]
+        job.job_id: [
+            n
+            for n in dict.fromkeys(_needs(job.job))
+            if n in _known(job, ids, heads) and n != job.job_id
+        ]
         for job in order
     }
     if len(order) > MAX_REDUCED_JOBS:
