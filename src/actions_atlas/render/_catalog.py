@@ -33,6 +33,8 @@ def _action_row(ctx: SiteContext, links: PageLinks, key: str) -> CatalogRow:
         marks.append(
             CatalogMark(f"Deprecated → {replacement}", deprecated_target=replacement, mono=False)
         )
+    elif deprecated:
+        marks.append(CatalogMark("Deprecated", mono=False))
     return CatalogRow(
         href=links.action(key),
         key=key,

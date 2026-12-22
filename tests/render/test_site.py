@@ -70,6 +70,37 @@ class PageSetTests(SiteCase):
         self.assertTrue((site / "CNAME").exists())
 
 
+class AccessibilityTests(SiteCase):
+    def page(self, path: str):
+        return read_page(self.build(FULL_FILES), path)
+
+    def test_every_page_starts_with_a_skip_link_to_the_main_landmark(self):
+        page = self.page("actions/build.html")
+
+        link = page.find("a", cls="skip")[0]
+
+        self.assertEqual(link.attrs["href"], "#main")
+        self.assertEqual(page.find("main")[0].attrs["id"], "main")
+
+    def test_the_theme_button_keeps_its_name_and_only_changes_its_pressed_state(self):
+        button = self.page("actions/build.html").find("button", cls="theme-btn")[0]
+
+        self.assertEqual(button.attrs["aria-pressed"], "false")
+        self.assertNotIn("aria-label", button.attrs)
+
+    def test_the_expand_all_button_has_no_pressed_state_because_its_label_changes(self):
+        button = [
+            b for b in self.page("workflows/ci.html").find("button") if b.text == "Expand all"
+        ]
+
+        self.assertNotIn("aria-pressed", button[0].attrs)
+
+    def test_the_popover_dialog_has_an_id_the_script_can_label_it_by(self):
+        popover = self.page("workflows/ci.html").find("div", cls="gpop")[0]
+
+        self.assertEqual((popover.attrs["role"], popover.attrs["id"]), ("dialog", "w-graph-pop"))
+
+
 class PagePathTests(SiteCase):
     def colliding_model(self):
         model = self.read(FULL_FILES, repository="acme/tools")

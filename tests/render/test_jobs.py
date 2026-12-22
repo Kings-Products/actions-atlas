@@ -114,3 +114,33 @@ class JobsBodyTests(SiteCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MalformedJobTests(SiteCase):
+    def facts(self, job: str):
+        ctx = self.context(
+            {".github/workflows/w.yml": f"on: push\njobs:\n  j:\n    runs-on: x\n{job}"}
+        )
+        workflow = ctx.model.workflows["w"]
+        body = jobs_body(ctx, ctx.links("workflows/w.html"), "wf", workflow.jobs, workflow.job_os)
+        return {fact.label: fact for fact in body.jobs[0].facts}
+
+    def test_a_with_that_is_not_a_mapping_is_shown_as_text(self):
+        facts = self.facts("    with: 5\n")
+
+        self.assertEqual(facts["With"].text, "5")
+
+    def test_outputs_that_are_not_a_mapping_are_shown_as_text(self):
+        facts = self.facts("    outputs: true\n")
+
+        self.assertEqual(facts["Outputs"].text, "true")
+
+    def test_a_condition_of_false_is_listed(self):
+        facts = self.facts("    if: false\n")
+
+        self.assertEqual(facts["Condition"].text, "if: false")
+
+    def test_a_permission_level_that_is_a_list_does_not_stop_the_build(self):
+        facts = self.facts("    permissions: {contents: [read]}\n")
+
+        self.assertIn("contents", facts["Permissions"].text)

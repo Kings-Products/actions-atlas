@@ -9,6 +9,7 @@ from typing import Any
 
 from markupsafe import Markup, escape
 
+from ..model import Workflow
 from ._context import SiteContext
 from ._text import is_required, mapping
 from ._views import CodeBlock
@@ -153,7 +154,7 @@ def action_usage(ctx: SiteContext, block_id: str, title: str, key: str) -> CodeB
     )
 
 
-def permission_union(workflow: Any) -> str | dict[str, str] | None:
+def permission_union(workflow: Workflow) -> str | dict[str, str] | None:
     """The permissions a caller must grant: the highest level of each scope the workflow declares.
 
     Returns:

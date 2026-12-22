@@ -1,6 +1,6 @@
 {% from "partials/icons.html" import icon %}
 {% from "partials/section.html" import section_frame %}
-{% from "partials/params.html" import head, input_row, required_tag %}
+{% from "partials/params.html" import head, input_row, required_tag, deprecated_tag, deprecation_note %}
 {% set body = section.body %}
 {% call section_frame(section) %}
 {% if body.mode == 'single' %}
@@ -9,12 +9,14 @@
   <div class="pline">
     <span class="pname"><a href="#{{ row.id }}">{{ row.name }}</a></span>
     {% if row.required %}<span class="tag req">Required</span>{% else %}<span class="tag">Optional</span>{% endif %}
+    {{ deprecated_tag(row) }}
     {% if row.type %}<span class="pval">{{ row.type }}</span>{% endif %}
     {% if row.default is not none %}<span class="pval">default <code>{{ row.default }}</code></span>{% endif %}
   </div>
   {% if row.description %}
   <p class="pdesc">{{ row.description }}</p>
   {% endif %}
+  {{ deprecation_note(row) }}
 </div>
 {% elif body.mode == 'table' %}
 <div class="ptable{{ ' typed' if body.typed else '' }}">

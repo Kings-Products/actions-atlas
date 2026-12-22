@@ -94,6 +94,11 @@ class StepRowTests(SiteCase):
 
         self.assertEqual([s.text for s in row.subs], ["make", "if: always()"])
 
+    def test_a_condition_of_false_is_listed(self):
+        row = self.row({"run": "x", "if": False})
+
+        self.assertEqual([s.text for s in row.subs], ["if: false"])
+
     def test_the_row_keeps_the_position_it_was_given(self):
         self.assertEqual(self.row({"run": "x"}, index=7).index, 7)
 

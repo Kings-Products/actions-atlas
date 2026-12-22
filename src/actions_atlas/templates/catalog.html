@@ -49,7 +49,12 @@
     {% endfor %}
   </section>
   {% endfor %}
-  {% if page.sections %}
+  {% if not page.sections %}
+  <div class="empty">
+    <h2>Nothing to list</h2>
+    <p>No <code>action.yml</code> files and no workflows in <code>.github/workflows</code> were found, or every one of them was skipped (the build prints each skipped file and why).</p>
+  </div>
+  {% else %}
   <div class="empty" hidden>
     <h2>No actions or workflows match “<span data-empty-term></span>”</h2>
     <p>Search looks at names, descriptions and input names. Check the spelling or search a shorter part of the name.</p>

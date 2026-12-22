@@ -3,7 +3,7 @@
 {% from "partials/job_card.html" import job_card %}
 {% set graph = section.body %}
 {% call section_frame(section) %}
-<div data-graph>
+<div data-graph style="{{ graph.geometry }}">
   <div class="graph-tools">
     <div class="legend">
       {% for item in graph.legend %}
@@ -12,14 +12,14 @@
       {% elif item.kind == 'mark' %}
       <span class="item"><span class="mk">{{ item.mark }}</span>{{ item.label }}</span>
       {% elif item.kind == 'line' %}
-      <span class="item"><svg class="lsample" viewBox="0 0 28 8" width="28" height="8" aria-hidden="true"><path d="M1 4H27"{% if item.dashed %} stroke-dasharray="4 3"{% endif %}/></svg>{{ item.label }}</span>
+      <span class="item"><svg class="lsample" viewBox="0 0 28 8" width="28" height="8" aria-hidden="true"><path d="M1 4H27"{% if item.line == 'dashed' %} stroke-dasharray="4 3"{% elif item.line == 'dotted' %} stroke-dasharray="1.5 3"{% endif %}/></svg>{{ item.label }}</span>
       {% else %}
       <span class="item"><span class="hmark {{ item.icon }} demo">{{ icon(item.icon) }}</span>{{ item.label }}</span>
       {% endif %}
       {% endfor %}
     </div>
     {% if graph.expand_all %}
-    <button type="button" class="btn" data-expand-all aria-pressed="false">Expand all</button>
+    <button type="button" class="btn" data-expand-all>Expand all</button>
     {% endif %}
   </div>
   <figure class="graph-figure">
@@ -52,7 +52,7 @@
       </div>
     </div>
     <p class="gmore" hidden>Scroll sideways for more {{ icon('arrow') }}</p>
-    <div class="gpop" role="dialog" aria-modal="false" hidden></div>
+    <div class="gpop" id="{{ section.id }}-pop" role="dialog" aria-modal="false" hidden></div>
   </figure>
   <script type="application/json" class="gjson">{{ graph.data_json }}</script>
   <p class="graph-caption">{{ graph.caption }}</p>

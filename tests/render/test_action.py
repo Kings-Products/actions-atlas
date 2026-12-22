@@ -74,6 +74,35 @@ class ActionPageTests(SiteCase):
         self.assertIn("Deprecated", page.text())
         self.assertTrue(any(h.endswith("new.html") for h in page.hrefs()))
 
+    def test_a_deprecated_action_without_a_named_replacement_shows_its_message_alone(self):
+        files = {
+            "actions/old/action.yml": COMPOSITE.replace(
+                "Composite", "'Deprecated: it moved to another team.'"
+            ),
+            "actions/new/action.yml": COMPOSITE,
+        }
+
+        page = read_page(self.build(files), "actions/old.html")
+
+        self.assertEqual(len(page.find("div", cls="banner")), 1)
+        self.assertIn("moved to another team", page.text())
+        self.assertNotIn("Use new", page.text())
+        self.assertNotIn("Same step with", page.text())
+
+    def test_a_deprecated_input_shows_its_message_on_the_page(self):
+        text = (
+            COMPOSITE
+            + "inputs:\n  old: {description: d, deprecationMessage: 'Removed in v3, use fresh.'}\n"
+            "  fresh: {description: e}\n"
+        )
+
+        page = read_page(self.build({"actions/comp/action.yml": text}), "actions/comp.html")
+
+        self.assertIn("Removed in v3, use fresh.", page.text())
+        self.assertEqual(
+            len([t for t in page.find("span", cls="tag") if t.text == "Deprecated"]), 1
+        )
+
     def test_sections_without_data_are_omitted(self):
         site = self.build({"actions/comp/action.yml": COMPOSITE})
 

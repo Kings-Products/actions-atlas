@@ -12,12 +12,16 @@ from urllib.parse import quote
 from .._references import Resolver
 from ..model import Model
 from ._links import PageIndex, PageLinks
-from ._names import group_actions
+from ._names import ROOT_ACTION_KEY, group_actions
 from ._options import SiteOptions, resolve_ref
 from ._text import Prose
 
 _EXTERNAL_REPOSITORY = re.compile(r"^([^/@\s]+)/([^/@\s]+)")
 _DEPRECATED = "Deprecated"
+_EXPLICIT_REPLACEMENT = re.compile(
+    r"`([^`]+)`|(?<!\bnot )(?<!n't )\b(?:use|replaced by|superseded by)\s+([\w./-]+)",
+    re.IGNORECASE,
+)
 
 
 class UsesKind(StrEnum):
@@ -96,7 +100,7 @@ class SiteContext:
 
     def source_url(self, source: str) -> str | None:
         """Link to a file on GitHub, or None when the repository is unknown."""
-        if not self.model.repository:
+        if not self.model.repository or not self.options.source_links:
             return None
         return f"https://github.com/{self.model.repository}/blob/{quote(self.ref)}/{quote(source)}"
 
@@ -119,11 +123,16 @@ class SiteContext:
         return key in self.deprecated
 
     def replacement_of(self, key: str) -> str | None:
-        """The action a deprecated action's description points to, if it names one."""
+        """The action a deprecated action's description names as its replacement.
+
+        Only an explicit mention counts: a `code span`, or "use X" / "replaced by X", with X the
+        key of another action of the repository. A key that merely appears in the text does not.
+        """
         description = self.model.actions[key].description or ""
-        for other in sorted(self.model.actions, key=len, reverse=True):
-            if other != key and re.search(rf"(?<![\w/-]){re.escape(other)}(?![\w/-])", description):
-                return other
+        for found in _EXPLICIT_REPLACEMENT.finditer(description):
+            name = (found.group(1) or found.group(2)).strip().rstrip(".")
+            if name not in (key, ROOT_ACTION_KEY) and name in self.model.actions:
+                return name
         return None
 
 

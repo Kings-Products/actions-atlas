@@ -23,6 +23,16 @@ class SidebarTests(SiteCase):
 
         self.assertIn("tools", [item.label for item in sidebar.root_actions])
 
+    def test_every_entry_carries_its_full_name_for_a_label_cut_by_the_width(self):
+        sidebar = self.sidebar(None)
+
+        titles = {
+            item.label: item.title for item in [*sidebar.folders[0].items, *sidebar.root_actions]
+        }
+        self.assertEqual(titles["tag"], "git/tag")
+        self.assertEqual(titles["tools"], "tools")
+        self.assertEqual([w.title for w in sidebar.workflows], ["ci", "leaf", "push"])
+
     def test_the_counts_cover_every_action_and_workflow(self):
         sidebar = self.sidebar(None)
 

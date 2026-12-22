@@ -5,8 +5,12 @@
   {% if page.banner %}
   <div class="banner span-all" role="note">
     {{ icon('alert') }}
+    {% if page.banner.target %}
     <p><strong>Deprecated.</strong> Use <a class="id" href="{{ page.banner.href }}">{{ page.banner.target }}</a> instead.</p>
     <a class="go" href="{{ page.banner.href }}">Go to {{ page.banner.target }} {{ icon('arrow') }}</a>
+    {% else %}
+    <p>{{ page.banner.message }}</p>
+    {% endif %}
   </div>
   {% endif %}
   <div class="col-main">

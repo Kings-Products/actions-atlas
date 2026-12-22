@@ -1,7 +1,7 @@
 import unittest
 
 from actions_atlas.render._graph import column_depths, existing_needs, job_width
-from render.support import SiteCase, read_page
+from render.support import SiteCase, broken_links, read_page
 
 WORKFLOW = """
 name: w
@@ -206,6 +206,68 @@ class GraphPageTests(SiteCase):
         html = (site / "workflows/w.html").read_text(encoding="utf-8")
 
         self.assertNotIn("</script><b>", html)
+
+    INDIRECT = (
+        "on: push\njobs:\n"
+        "  a: {runs-on: ubuntu-latest, steps: [{uses: actions/upload-artifact@v4, with: {name: dist, path: o}}]}\n"
+        "  b: {runs-on: ubuntu-latest, needs: a, steps: [{run: x}]}\n"
+        "  c: {runs-on: ubuntu-latest, needs: b, steps: [{uses: actions/download-artifact@v4, with: {name: dist}}]}\n"
+    )
+
+    def test_a_handoff_past_a_job_in_between_is_listed_for_the_edge_script(self):
+        page = self.graph(self.INDIRECT)
+
+        card = page.find("article", cls="jobc", data_job="c")[0]
+
+        self.assertEqual((card.attrs["data-needs"], card.attrs["data-passes"]), ("b", "a"))
+
+    def test_a_job_with_only_direct_needs_has_no_passes(self):
+        page = self.graph(self.INDIRECT)
+
+        self.assertEqual(page.find("article", cls="jobc", data_job="b")[0].attrs["data-passes"], "")
+
+    def test_the_legend_and_caption_tell_about_a_handoff_past_a_job_in_between(self):
+        page = self.graph(self.INDIRECT)
+
+        self.assertIn("passed on past a job in between", page.text())
+        self.assertIn("1 hand-over that skip a job in between", page.text())
+
+    def test_a_handoff_past_a_job_in_between_adds_a_lane_above_the_cards(self):
+        site = self.build({".github/workflows/w.yml": self.INDIRECT})
+
+        html = (site / "workflows/w.html").read_text(encoding="utf-8")
+
+        self.assertIn("--pad-top: 40px", html)
+
+    def test_a_job_that_uses_a_local_action_has_a_link_that_resolves(self):
+        site = self.build(
+            {
+                "actions/build/action.yml": "name: b\nruns: {using: composite, steps: []}\n",
+                ".github/workflows/w.yml": "on: push\njobs:\n  j: {uses: ./actions/build}\n",
+            }
+        )
+
+        self.assertEqual(broken_links(site), [])
+        head = read_page(site, "workflows/w.html").find("a", cls="jobc-head")[0]
+        self.assertEqual(head.attrs["href"], "../actions/build.html")
+
+    def test_a_job_condition_of_false_still_marks_the_card(self):
+        page = self.graph("on: push\njobs:\n  a: {runs-on: ubuntu-latest, if: false, steps: []}\n")
+
+        titles = [m.attrs.get("title") for m in page.find("span", cls="mk")]
+
+        self.assertIn("if: false", titles)
+        self.assertIn("conditional", page.text())
+
+    def test_a_step_condition_of_false_gets_its_toggle(self):
+        page = self.graph(
+            "on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: x, if: false}]}\n"
+        )
+
+        self.assertEqual(len(page.find("button", cls="js-if")), 1)
+        self.assertIn(
+            "if: false", page.text() + " ".join(e.text for e in page.find("span", cls="js-expr"))
+        )
 
     def test_a_workflow_without_jobs_has_no_graph_and_no_jobs_section(self):
         page = self.graph("on: workflow_dispatch\n")

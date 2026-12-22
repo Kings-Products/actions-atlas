@@ -6,7 +6,7 @@ from typing import Any
 
 from ._context import SiteContext, UsesKind
 from ._links import PageLinks
-from ._text import mapping, text_of
+from ._text import condition_of, mapping, text_of
 from ._views import StepRef, StepRow, StepsBody, StepSub
 
 USES = "uses"
@@ -63,8 +63,9 @@ def step_row(ctx: SiteContext, links: PageLinks, index: int, raw: Any) -> StepRo
         where = "inline script"
         if name and first:
             subs.append(StepSub(first))
-    if step.get("if"):
-        subs.append(StepSub(f"if: {step['if']}"))
+    condition = condition_of(step)
+    if condition:
+        subs.append(StepSub(f"if: {condition}"))
     return StepRow(index, kind, main, tuple(subs), where, where_external)
 
 

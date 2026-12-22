@@ -8,9 +8,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from ._names import ROOT_ACTION_KEY
+
 INDEX_PATH = "index.html"
 ASSETS_DIR = "assets"
-_ROOT_ACTION_KEY = "."
 _ROOT_ACTION_PAGE = "repository-root"
 
 
@@ -24,7 +25,7 @@ class PageIndex:
     """
 
     def __init__(self, action_keys: Iterable[str], workflow_keys: Iterable[str]) -> None:
-        self._actions = _assign_paths("actions", action_keys, root=_ROOT_ACTION_KEY)
+        self._actions = _assign_paths("actions", action_keys, root=ROOT_ACTION_KEY)
         self._workflows = _assign_paths("workflows", workflow_keys, root=None)
 
     def action(self, key: str) -> str:

@@ -19,6 +19,7 @@ from ._views import (
     Link,
     MetaItem,
     Section,
+    SectionKind,
     UsageBody,
 )
 
@@ -76,7 +77,7 @@ def _usage_section(ctx: SiteContext, key: str) -> Section:
     return Section(
         f"{PAGE_ID}-usage",
         "Usage",
-        "usage",
+        SectionKind.USAGE,
         UsageBody(tuple(blocks)),
         note=_USAGE_NOTE if inputs else None,
     )
@@ -87,7 +88,11 @@ def _run_section(ctx: SiteContext, links: PageLinks, key: str) -> Section | None
     steps = as_list(runs.get("steps"))
     if steps:
         return Section(
-            f"{PAGE_ID}-steps", "Steps", "steps", steps_body(ctx, links, steps), len(steps)
+            f"{PAGE_ID}-steps",
+            "Steps",
+            SectionKind.STEPS,
+            steps_body(ctx, links, steps),
+            len(steps),
         )
     rows = tuple(
         (name, ", ".join(map(str, as_list(runs[name]))))
@@ -95,7 +100,7 @@ def _run_section(ctx: SiteContext, links: PageLinks, key: str) -> Section | None
         if text_of(runs.get(name)) or isinstance(runs.get(name), list)
     )
     return (
-        Section(f"{PAGE_ID}-entry", "Entry point", "entrypoint", EntryPointBody(rows))
+        Section(f"{PAGE_ID}-entry", "Entry point", SectionKind.ENTRY_POINT, EntryPointBody(rows))
         if rows
         else None
     )
@@ -115,7 +120,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
             Section(
                 f"{PAGE_ID}-inputs",
                 "Inputs",
-                "inputs",
+                SectionKind.INPUTS,
                 inputs_body(ctx, PAGE_ID, inputs, False, links, key),
                 len(inputs),
                 note,
@@ -126,7 +131,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
             Section(
                 f"{PAGE_ID}-outputs",
                 "Outputs",
-                "outputs",
+                SectionKind.OUTPUTS,
                 outputs_body(ctx, PAGE_ID, action.outputs, links, key),
                 len(action.outputs),
             )
@@ -136,16 +141,23 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
         sections.append(run_section)
     users = used_by(ctx, links, RefKind.ACTION, key)
     if users:
-        sections.append(Section(f"{PAGE_ID}-used", "Used by", "refs", users, len(users.rows)))
+        sections.append(
+            Section(f"{PAGE_ID}-used", "Used by", SectionKind.REFS, users, len(users.rows))
+        )
     related = see_also_action(ctx, links, key)
     if related:
-        sections.append(Section(f"{PAGE_ID}-see", "See Also", "refs", related))
+        sections.append(Section(f"{PAGE_ID}-see", "See Also", SectionKind.REFS, related))
     return tuple(sections)
 
 
 def _banner(ctx: SiteContext, links: PageLinks, key: str) -> Banner | None:
-    replacement = ctx.replacement_of(key) if ctx.is_deprecated(key) else None
-    return Banner(replacement, links.action(replacement)) if replacement else None
+    if not ctx.is_deprecated(key):
+        return None
+    replacement = ctx.replacement_of(key)
+    if replacement:
+        return Banner(target=replacement, href=links.action(replacement))
+    description = ctx.model.actions[key].description or ""
+    return Banner(message=ctx.prose.inline(description, links, (key,)))
 
 
 def build_action_page(ctx: SiteContext, links: PageLinks, key: str) -> DocPage:

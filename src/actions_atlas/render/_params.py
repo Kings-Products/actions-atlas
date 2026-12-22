@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from markupsafe import Markup
+
 from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
@@ -24,8 +26,10 @@ GROUP_MIN_SIZE = 3
 GENERAL_GROUP = "General"
 
 
-def _description(ctx: SiteContext, spec: dict[str, Any], links: PageLinks, own_key: str):
-    text = text_of(spec.get("description"))
+def _prose(
+    ctx: SiteContext, spec: dict[str, Any], field: str, links: PageLinks, own_key: str
+) -> Markup | None:
+    text = text_of(spec.get(field))
     return ctx.prose.inline(text, links, (own_key,)) if text else None
 
 
@@ -40,7 +44,8 @@ def input_row(
         required=is_required(spec),
         type=text_of(spec.get("type")),
         default=show(spec["default"]) if "default" in spec else None,
-        description=_description(ctx, spec, links, own_key),
+        description=_prose(ctx, spec, "description", links, own_key),
+        deprecation=_prose(ctx, spec, "deprecationMessage", links, own_key),
     )
 
 
@@ -110,7 +115,7 @@ def outputs_body(
                 id=dom_id(page_id, "output", name),
                 name=name,
                 value=value,
-                description=_description(ctx, spec, links, own_key),
+                description=_prose(ctx, spec, "description", links, own_key),
             )
         )
     return OutputsBody(tuple(rows))
@@ -128,7 +133,7 @@ def secrets_body(
                 id=dom_id(page_id, "secret", name),
                 name=name,
                 required=is_required(spec),
-                description=_description(ctx, spec, links, own_key),
+                description=_prose(ctx, spec, "description", links, own_key),
             )
         )
     return SecretsBody(tuple(rows))

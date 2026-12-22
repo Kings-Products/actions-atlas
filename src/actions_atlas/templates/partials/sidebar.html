@@ -2,7 +2,7 @@
 {% set sb = shell.sidebar %}
 {% macro item(entry) %}
 <li data-name="{{ entry.name }}">
-  <a class="sb-link{{ ' is-dep' if entry.deprecated else '' }}" href="{{ entry.href }}"{% if entry.current %} aria-current="page"{% endif %}>{{ entry.label }}</a>
+  <a class="sb-link{{ ' is-dep' if entry.deprecated else '' }}" href="{{ entry.href }}" title="{{ entry.title }}"{% if entry.current %} aria-current="page"{% endif %}>{{ entry.label }}</a>
 </li>
 {% endmacro %}
 <div class="sb-col">
@@ -31,7 +31,7 @@
     <ul class="sb-list">
       {% for folder in sb.folders %}
       <li class="sb-folder-item">
-        <button type="button" class="sb-folder" aria-expanded="{{ 'true' if folder.open else 'false' }}" aria-controls="{{ folder.id }}">{{ icon('chevron') }}<span class="label">{{ folder.label }}</span><span class="n">{{ folder.items|length }}</span></button>
+        <button type="button" class="sb-folder" aria-expanded="{{ 'true' if folder.open else 'false' }}" aria-controls="{{ folder.id }}">{{ icon('chevron') }}<span class="label" title="{{ folder.label }}">{{ folder.label }}</span><span class="n">{{ folder.items|length }}</span></button>
         <ul class="sb-list sb-sub" id="{{ folder.id }}"{% if not folder.open %} hidden{% endif %}>
           {% for entry in folder.items %}
           {{ item(entry) }}

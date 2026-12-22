@@ -70,6 +70,13 @@ class JobRunnerTests(SiteCase):
 
         self.assertEqual((runner.title, runner.icon), ("Expression: ${{ m.os }}", "variable"))
 
+    def test_a_job_that_uses_a_local_action_links_to_the_page_of_the_action(self):
+        job = {"uses": "./actions/a"}
+
+        runner = job_runner(self.ctx, self.links, job, RunnerOs.NONE)
+
+        self.assertEqual((runner.label, runner.href), ("a", "../actions/a.html"))
+
     def test_a_call_to_a_local_workflow_links_to_its_page(self):
         job = {"uses": "./.github/workflows/leaf.yml"}
 

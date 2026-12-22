@@ -25,6 +25,11 @@ class SourceUrlTests(SiteCase):
 
         self.assertIn("/blob/release/1.x/", ctx.source_url("a/action.yml"))
 
+    def test_there_is_no_url_when_the_remote_is_not_on_github(self):
+        ctx = self.context({}, source_links=False)
+
+        self.assertIsNone(ctx.source_url("a/b.yml"))
+
     def test_there_is_no_url_when_the_repository_is_unknown(self):
         ctx = self.context({"a/action.yml": ACTION}, repository=None)
 
@@ -56,3 +61,39 @@ class ResolveUsesTests(SiteCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplacementTests(SiteCase):
+    def replacement(self, description: str, extra: dict[str, str] | None = None):
+        files = {
+            "actions/old/action.yml": f"name: o\ndescription: {description}\n"
+            "runs: {using: composite, steps: []}\n",
+            "actions/new/action.yml": "name: n\nruns: {using: composite, steps: []}\n",
+            "actions/other/action.yml": "name: n\nruns: {using: composite, steps: []}\n",
+            **(extra or {}),
+        }
+        ctx = self.context(files)
+        return ctx.replacement_of("old")
+
+    def test_a_code_span_with_a_known_key_is_the_replacement(self):
+        self.assertEqual(self.replacement("'Deprecated. See `new`.'"), "new")
+
+    def test_use_followed_by_a_known_key_is_the_replacement(self):
+        self.assertEqual(self.replacement("'Deprecated, use new instead'"), "new")
+
+    def test_replaced_by_followed_by_a_known_key_is_the_replacement(self):
+        self.assertEqual(self.replacement("'Deprecated: replaced by other.'"), "other")
+
+    def test_a_key_that_only_appears_in_the_text_is_not_a_replacement(self):
+        self.assertIsNone(self.replacement("'Deprecated. It used to wrap new for the other team.'"))
+
+    def test_a_negated_use_is_not_a_replacement(self):
+        self.assertIsNone(self.replacement("'Deprecated: do not use new here'"))
+
+    def test_the_root_action_is_never_the_replacement(self):
+        root = {"action.yml": "name: r\nruns: {using: composite, steps: []}\n"}
+
+        self.assertIsNone(self.replacement("'Deprecated. Gone.'", root))
+
+    def test_a_code_span_with_an_unknown_name_is_not_a_replacement(self):
+        self.assertIsNone(self.replacement("'Deprecated, see `ghost`.'"))

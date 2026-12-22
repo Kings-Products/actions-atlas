@@ -35,6 +35,15 @@ class CatalogTests(SiteCase):
 
         self.assertNotIn("Workflows", text)
 
+    def test_a_repository_with_nothing_to_list_says_so_and_has_no_search(self):
+        site = self.build({"README.md": "x"})
+
+        page = read_page(site, "index.html")
+
+        self.assertIn("Nothing to list", page.text())
+        self.assertEqual(page.find("input"), [])
+        self.assertEqual(page.find("div", cls="empty")[0].attrs.get("hidden"), None)
+
     def test_the_catalog_lists_every_page_once(self):
         site = self.build({"actions/a/action.yml": ACTION, ".github/workflows/w.yml": WORKFLOW})
 

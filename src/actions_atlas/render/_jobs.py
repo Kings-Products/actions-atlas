@@ -11,12 +11,8 @@ from ._context import SiteContext
 from ._links import PageLinks
 from ._names import dom_id
 from ._runners import job_runner
-from ._text import as_list, mapping, show
-from ._views import JobFact, JobInfo, JobsBody
-
-_PAIRS = "pairs"
-_EXPRESSION = "expr"
-_RUNNER = "runner"
+from ._text import as_list, condition_of, mapping, show
+from ._views import FactKind, JobFact, JobInfo, JobsBody
 
 
 def permissions_text(value: Any) -> str | None:
@@ -61,7 +57,9 @@ def _job_facts(
     facts = []
     runner = job_runner(ctx, links, job, system)
     if runner:
-        facts.append(JobFact("Calls" if "uses" in job else "Runs on", _RUNNER, runner=runner))
+        facts.append(
+            JobFact("Calls" if "uses" in job else "Runs on", FactKind.RUNNER, runner=runner)
+        )
     needs = ", ".join(map(str, as_list(job.get("needs"))))
     facts.append(JobFact("Needs", text=needs or "—"))
     permissions = permissions_text(job.get("permissions"))
@@ -75,24 +73,23 @@ def _job_facts(
         facts.append(JobFact("Environment", text=_environment_name(job["environment"])))
     if job.get("timeout-minutes"):
         facts.append(JobFact("Timeout", text=f"{job['timeout-minutes']} min"))
-    if job.get("if"):
-        facts.append(JobFact("Condition", _EXPRESSION, text=f"if: {job['if']}", wide=True))
-    if job.get("with"):
-        facts.append(
-            JobFact(f"With · {len(job['with'])}", _PAIRS, pairs=_pairs(job["with"]), wide=True)
-        )
-    secrets = job.get("secrets")
-    if isinstance(secrets, dict) and secrets:
-        facts.append(JobFact("Secrets", _PAIRS, pairs=_pairs(secrets), wide=True))
-    elif secrets:
-        facts.append(JobFact("Secrets", text=str(secrets), wide=True))
-    if job.get("outputs"):
-        facts.append(
-            JobFact(
-                f"Outputs · {len(job['outputs'])}", _PAIRS, pairs=_pairs(job["outputs"]), wide=True
-            )
-        )
+    condition = condition_of(job)
+    if condition:
+        facts.append(JobFact("Condition", FactKind.EXPRESSION, text=f"if: {condition}", wide=True))
+    facts += _pair_fact("With", job.get("with"))
+    facts += _pair_fact("Secrets", job.get("secrets"), count=False)
+    facts += _pair_fact("Outputs", job.get("outputs"))
     return tuple(facts)
+
+
+def _pair_fact(label: str, value: Any, count: bool = True) -> list[JobFact]:
+    """A `key: value` list for a mapping, the value as text for anything else, nothing if empty."""
+    if isinstance(value, dict) and value:
+        shown = f"{label} · {len(value)}" if count else label
+        return [JobFact(shown, FactKind.PAIRS, pairs=_pairs(value), wide=True)]
+    if value and not isinstance(value, dict):
+        return [JobFact(label, text=show(value), wide=True)]
+    return []
 
 
 def jobs_body(

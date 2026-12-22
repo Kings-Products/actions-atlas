@@ -48,10 +48,13 @@ def job_runner(
     """The runner line of a job: the reusable workflow it calls, or the machine it runs on."""
     if "uses" in job:
         target = ctx.resolve_uses(job["uses"])
-        local = target.kind is UsesKind.WORKFLOW
-        label = target.target if local else str(job["uses"])
-        href = links.workflow(target.target) if local else target.target
-        return Runner(label, f"Calls the reusable workflow {label}", "workflow", href)
+        if target.kind is UsesKind.WORKFLOW:
+            label, href, noun = target.target, links.workflow(target.target), "reusable workflow"
+        elif target.kind is UsesKind.ACTION:
+            label, href, noun = target.target, links.action(target.target), "action"
+        else:
+            label, href, noun = str(job["uses"]), target.target, "reusable workflow"
+        return Runner(label, f"Calls the {noun} {label}", "workflow", href)
     label = runs_on_text(job)
     if label is None:
         return None

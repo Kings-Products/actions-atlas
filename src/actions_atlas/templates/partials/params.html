@@ -7,9 +7,17 @@
 {% if row.required %}<span class="tag req">Required</span>{% endif %}
 {% endmacro %}
 
+{% macro deprecated_tag(row) %}
+{% if row.deprecation %}<span class="tag dep">Deprecated</span>{% endif %}
+{% endmacro %}
+
+{% macro deprecation_note(row) %}
+{% if row.deprecation %}<p class="pdesc"><strong>Deprecated.</strong> {{ row.deprecation }}</p>{% endif %}
+{% endmacro %}
+
 {% macro input_row(row, typed, filterable) %}
 <div class="prow" id="{{ row.id }}"{% if filterable %} data-name="{{ row.name|lower }}" data-type="{{ row.type or '' }}"{% endif %}>
-  <div class="pname"><a href="#{{ row.id }}">{{ row.name }}</a>{{ required_tag(row) }}</div>
+  <div class="pname"><a href="#{{ row.id }}">{{ row.name }}</a>{{ required_tag(row) }}{{ deprecated_tag(row) }}</div>
   {% if typed %}
   {% if row.type %}<span class="pval" data-label="Type">{{ row.type }}</span>{% else %}<span></span>{% endif %}
   {% endif %}
@@ -17,5 +25,6 @@
   {% if row.description %}
   <p class="pdesc">{{ row.description }}</p>
   {% endif %}
+  {{ deprecation_note(row) }}
 </div>
 {% endmacro %}

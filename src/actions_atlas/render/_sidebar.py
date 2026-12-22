@@ -25,9 +25,11 @@ def build_sidebar(ctx: SiteContext, links: PageLinks, current: tuple[str, str] |
 
     def action_item(key: str) -> SidebarItem:
         short = split_key(key, ctx.site_name)[1]
+        full = ctx.site_name if key == ROOT_ACTION_KEY else key
         return SidebarItem(
-            name=(ctx.site_name if key == ROOT_ACTION_KEY else key).lower(),
+            name=full.lower(),
             label=short,
+            title=full,
             href=links.action(key),
             current=current == ("action", key),
             deprecated=ctx.is_deprecated(key),
@@ -54,6 +56,7 @@ def build_sidebar(ctx: SiteContext, links: PageLinks, current: tuple[str, str] |
             SidebarItem(
                 name=key.lower(),
                 label=key,
+                title=key,
                 href=links.workflow(key),
                 current=current == ("workflow", key),
             )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from markupsafe import Markup, escape
@@ -14,7 +15,7 @@ from ._links import PageLinks
 from ._names import dom_id
 from ._runners import job_runner, os_class
 from ._steps import first_line
-from ._text import as_list, mapping, plural, text_of
+from ._text import as_list, condition_of, mapping, plural, text_of
 from ._views import (
     FlowItem,
     FlowLists,
@@ -25,8 +26,11 @@ from ._views import (
     JobMark,
     JobStep,
     LegendItem,
+    LegendKind,
+    LineStyle,
     Link,
     Terminal,
+    TerminalSide,
 )
 
 MIN_JOB_WIDTH = 200
@@ -34,7 +38,11 @@ MAX_JOB_WIDTH = 320
 SINGLE_JOB_WIDTH = 420
 CHAR_WIDTH = 8.6
 CARD_PADDING = 32
-LANE_HEIGHT = 14
+MARKER_SIZE = 24
+VALUE_MARKER_SIZE = 18
+LANE_HEIGHT = MARKER_SIZE + 4
+LANE_FIRST = MARKER_SIZE // 2 + 2
+TERMINAL_LANE_HEIGHT = 14
 BASE_PADDING = 12
 _KIND_ICON = {
     HandoffKind.RUN_ARTIFACT: "box",
@@ -126,8 +134,9 @@ def via_html(ctx: SiteContext, links: PageLinks, via: str) -> Markup:
 
 def _marks(job: dict[str, Any]) -> tuple[JobMark, ...]:
     marks = []
-    if job.get("if"):
-        marks.append(JobMark("if", f"if: {job['if']}"))
+    condition = condition_of(job)
+    if condition:
+        marks.append(JobMark("if", f"if: {condition}"))
     matrix = mapping(job.get("strategy")).get("matrix")
     if matrix:
         axes = " \u00d7 ".join(k for k in mapping(matrix) if k not in ("include", "exclude"))
@@ -140,7 +149,7 @@ def _marks(job: dict[str, Any]) -> tuple[JobMark, ...]:
 def _job_step(links: PageLinks, ctx: SiteContext, card_id: str, index: int, raw: Any) -> JobStep:
     step = mapping(raw)
     name = text_of(step.get("name"))
-    condition = str(step["if"]) if step.get("if") else None
+    condition = condition_of(step)
     href = sub = kind = None
     if "uses" in step:
         uses = str(step["uses"])
@@ -199,24 +208,40 @@ def _flow_lists(
     return FlowLists(tuple(receives), tuple(passes_on)) if receives or passes_on else None
 
 
-def _job_card(
-    ctx: SiteContext,
-    links: PageLinks,
-    page_id: str,
-    job_id: str,
-    jobs: dict[str, Any],
-    job_os: Mapping[str, RunnerOs],
-    depth: dict[str, int],
-    open_: bool,
-    handoffs: Handoffs,
-) -> JobCard:
-    job = mapping(jobs[job_id])
-    needs = existing_needs(jobs, job_id)
-    card_id = dom_id(page_id, "steps", job_id)
+def indirect_producers(handoffs: Handoffs, job_id: str, needs: list[str]) -> list[str]:
+    """Jobs that hand something to `job_id` without being among its own `needs`."""
+    return list(
+        dict.fromkeys(
+            edge.producer
+            for edge in handoffs.edges
+            if edge.consumer == job_id
+            and edge.producer not in needs
+            and (edge.files or edge.values)
+        )
+    )
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """What every card of one graph needs to know about the whole graph."""
+
+    page_id: str
+    jobs: dict[str, Any]
+    job_os: Mapping[str, RunnerOs]
+    depth: dict[str, int]
+    handoffs: Handoffs
+    open_cards: bool
+
+
+def _job_card(ctx: SiteContext, links: PageLinks, layout: _Layout, job_id: str) -> JobCard:
+    job = mapping(layout.jobs[job_id])
+    depth, system = layout.depth, layout.job_os[job_id]
+    needs = existing_needs(layout.jobs, job_id)
+    card_id = dom_id(layout.page_id, "steps", job_id)
+    runner = job_runner(ctx, links, job, system)
     calls = None
     steps: tuple[JobStep, ...] = ()
     if "uses" in job:
-        runner = job_runner(ctx, links, job, job_os[job_id])
         calls = Link(runner.label, runner.href or "") if runner and runner.href else None
     else:
         steps = tuple(
@@ -227,19 +252,24 @@ def _job_card(
         column=depth[job_id],
         needs=tuple(needs),
         drawn_needs=tuple(n for n in needs if depth[n] < depth[job_id]),
-        os_class=os_class(job, job_os[job_id]),
-        runner=job_runner(ctx, links, job, job_os[job_id]),
+        indirect_needs=tuple(
+            n
+            for n in indirect_producers(layout.handoffs, job_id, needs)
+            if n in depth and depth[n] < depth[job_id]
+        ),
+        os_class=os_class(job, system),
+        runner=runner,
         marks=_marks(job),
         steps=steps,
         calls=calls,
-        open=open_,
+        open=layout.open_cards,
         steps_id=card_id,
         step_count=f"{len(steps)} step{'s' if len(steps) != 1 else ''}",
-        flow=_flow_lists(ctx, links, job_id, handoffs),
+        flow=_flow_lists(ctx, links, job_id, layout.handoffs),
     )
 
 
-def _terminals(side: str, items: list[Handoff]) -> tuple[Terminal, ...]:
+def _terminals(side: TerminalSide, items: list[Handoff]) -> tuple[Terminal, ...]:
     return tuple(
         Terminal(side, i, t.job, kind_label(t.kind), kind_icon(t.kind), t.name)
         for i, t in enumerate(items)
@@ -247,51 +277,78 @@ def _terminals(side: str, items: list[Handoff]) -> tuple[Terminal, ...]:
 
 
 def _legend(
-    jobs: dict[str, Any], job_os: Mapping[str, RunnerOs], handoffs: Handoffs, needs_drawn: bool
+    jobs: dict[str, Any],
+    job_os: Mapping[str, RunnerOs],
+    handoffs: Handoffs,
+    needs_drawn: bool,
+    indirect_drawn: bool,
 ) -> tuple[LegendItem, ...]:
     items = []
     classes = {os_class(mapping(j), job_os[job_id]) for job_id, j in jobs.items()}
     for css, label, icon in _OS_LEGEND:
         if css in classes:
-            items.append(LegendItem("swatch", label, icon=icon, os_class=css))
-    if any(mapping(j).get("if") for j in jobs.values()):
-        items.append(LegendItem("mark", "conditional", mark="if"))
+            items.append(LegendItem(LegendKind.SWATCH, label, icon=icon, os_class=css))
+    if any(condition_of(mapping(j)) for j in jobs.values()):
+        items.append(LegendItem(LegendKind.MARK, "conditional", mark="if"))
     if any(mapping(mapping(j).get("strategy")).get("matrix") for j in jobs.values()):
-        items.append(LegendItem("mark", "matrix axes", mark="matrix"))
+        items.append(LegendItem(LegendKind.MARK, "matrix axes", mark="matrix"))
     if needs_drawn:
-        items.append(LegendItem("line", "needs"))
+        items.append(LegendItem(LegendKind.LINE, "needs"))
+    if indirect_drawn:
+        items.append(
+            LegendItem(LegendKind.LINE, "passed on past a job in between", line=LineStyle.DOTTED)
+        )
     if any(e.files for e in handoffs.edges):
-        items.append(LegendItem("hmark", "file passed on", icon="file"))
+        items.append(LegendItem(LegendKind.HANDOFF, "file passed on", icon="file"))
     if any(e.values and not e.files for e in handoffs.edges):
-        items.append(LegendItem("hmark", "value passed on", icon="value"))
+        items.append(LegendItem(LegendKind.HANDOFF, "value passed on", icon="value"))
     if handoffs.entries:
-        items.append(LegendItem("line", "comes from outside the run", dashed=True))
+        items.append(
+            LegendItem(LegendKind.LINE, "comes from outside the run", line=LineStyle.DASHED)
+        )
     if handoffs.exits:
-        items.append(LegendItem("line", "leaves the workflow", dashed=True))
+        items.append(LegendItem(LegendKind.LINE, "leaves the workflow", line=LineStyle.DASHED))
     kinds = list(dict.fromkeys(t.kind for t in [*handoffs.entries, *handoffs.exits]))
-    items += [LegendItem("swatch", kind_label(k), icon=kind_icon(k)) for k in kinds]
+    items += [LegendItem(LegendKind.SWATCH, kind_label(k), icon=kind_icon(k)) for k in kinds]
     return tuple(items)
 
 
-def _caption(
-    single: bool, jobs: int, columns: int, edges: int, skipped: int, entries: int, exits: int
-) -> Markup:
+@dataclass(frozen=True)
+class _Counts:
+    """The numbers the caption of a graph reports."""
+
+    jobs: int
+    columns: int
+    edges: int
+    indirect: int
+    skipped: int
+    entries: int
+    exits: int
+
+
+def _caption(single: bool, counts: _Counts) -> Markup:
     if single:
         text = Markup("One job; its steps open in the card.")
     else:
         text = Markup('{} in {} by <span class="id">needs</span> depth · {}').format(
-            plural(jobs, "job"),
-            plural(columns, "column"),
-            plural(edges, "dependency", "dependencies"),
+            plural(counts.jobs, "job"),
+            plural(counts.columns, "column"),
+            plural(counts.edges, "dependency", "dependencies"),
         )
-        if skipped:
-            text += Markup(", {} routed above the cards, each in its own lane").format(skipped)
+        if counts.indirect:
+            text += Markup(", {} that skip a job in between").format(
+                plural(counts.indirect, "hand-over")
+            )
+        if counts.skipped:
+            text += Markup(", {} routed above the cards, each in its own lane").format(
+                counts.skipped
+            )
         text += "."
     parts = []
-    if entries:
-        parts.append(f"{entries} file{'s' if entries != 1 else ''} from outside the run")
-    if exits:
-        parts.append(f"{exits} leaving the workflow")
+    if counts.entries:
+        parts.append(f"{plural(counts.entries, 'file')} from outside the run")
+    if counts.exits:
+        parts.append(f"{counts.exits} leaving the workflow")
     if parts:
         summary = ", ".join(parts)
         text += Markup(" {}.").format(summary[0].upper() + summary[1:])
@@ -314,6 +371,22 @@ def _order_entry(job_id: str, job: Any) -> str:
     return f"{job_id} (needs {needs or 'nothing'})"
 
 
+def geometry_css() -> str:
+    """The sizes the script and the style sheet share, as custom properties.
+
+    Lanes, marker sizes and the room above the cards are decided here only: the padding of the
+    graph is computed from them, and the script reads them back to route the edges.
+    """
+    sizes = {
+        "--lane-h": LANE_HEIGHT,
+        "--lane-first": LANE_FIRST,
+        "--term-lane-h": TERMINAL_LANE_HEIGHT,
+        "--marker": MARKER_SIZE,
+        "--marker-value": VALUE_MARKER_SIZE,
+    }
+    return "; ".join(f"{name}: {size}px" for name, size in sizes.items())
+
+
 def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: str) -> GraphBody:
     """The graph of a workflow that has at least one job."""
     workflow = ctx.model.workflows[workflow_key]
@@ -322,39 +395,49 @@ def graph_body(ctx: SiteContext, links: PageLinks, page_id: str, workflow_key: s
     single = len(jobs) == 1
     depth = column_depths(jobs)
     column_count = max(depth.values()) + 1
-    cards = [
-        _job_card(ctx, links, page_id, job_id, jobs, workflow.job_os, depth, single, handoffs)
-        for job_id in jobs
-    ]
+    layout = _Layout(page_id, jobs, workflow.job_os, depth, handoffs, open_cards=single)
+    cards = [_job_card(ctx, links, layout, job_id) for job_id in jobs]
 
     columns: list[GraphColumn] = []
     widths: list[str] = []
     if entries:
-        columns.append(GraphColumn(terminals=_terminals("in", entries)))
+        columns.append(GraphColumn(terminals=_terminals(TerminalSide.IN, entries)))
         widths.append("var(--term-w)")
     for column in range(column_count):
         columns.append(GraphColumn(cards=tuple(c for c in cards if c.column == column)))
         widths.append("var(--job-w)")
     if exits:
-        columns.append(GraphColumn(terminals=_terminals("out", exits)))
+        columns.append(GraphColumn(terminals=_terminals(TerminalSide.OUT, exits)))
         widths.append("var(--term-w)")
 
-    drawn = [(n, c.id) for c in cards for n in c.drawn_needs]
+    direct = [(n, c.id) for c in cards for n in c.drawn_needs]
+    indirect = [(n, c.id) for c in cards for n in c.indirect_needs]
+    drawn = direct + indirect
     skipped = sum(1 for before, after in drawn if depth[after] - depth[before] > 1)
     bottom_lanes = sum(1 for t in exits if depth[t.job] < column_count - 1) + sum(
         1 for t in entries if depth[t.job] > 0
     )
     return GraphBody(
-        legend=_legend(jobs, workflow.job_os, handoffs, bool(drawn)),
+        legend=_legend(jobs, workflow.job_os, handoffs, bool(direct), bool(indirect)),
         columns=tuple(columns),
         columns_css=" ".join(widths),
         job_width=job_width(jobs),
         pad_top=BASE_PADDING + skipped * LANE_HEIGHT,
-        pad_bottom=BASE_PADDING + bottom_lanes * LANE_HEIGHT,
+        pad_bottom=BASE_PADDING + bottom_lanes * TERMINAL_LANE_HEIGHT,
         expand_all=not single and any("uses" not in mapping(j) for j in jobs.values()),
         caption=_caption(
-            single, len(jobs), column_count, len(drawn), skipped, len(entries), len(exits)
+            single,
+            _Counts(
+                len(jobs),
+                column_count,
+                len(direct),
+                len(indirect),
+                skipped,
+                len(entries),
+                len(exits),
+            ),
         ),
+        geometry=geometry_css(),
         order_label="; ".join(_order_entry(job_id, job) for job_id, job in jobs.items()),
         data_json=_data_json(ctx, links, handoffs),
     )

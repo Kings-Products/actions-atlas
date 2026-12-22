@@ -62,6 +62,15 @@ class InputsBodyTests(ParamsCase):
 
         self.assertEqual(body.row.default, "foo …")
 
+    def test_a_deprecation_message_is_kept_apart_from_the_description(self):
+        body = self.inputs({"old": {"description": "d", "deprecationMessage": "Use `new-one`."}})
+
+        self.assertEqual(str(body.row.description), "d")
+        self.assertIn("new-one", str(body.row.deprecation))
+
+    def test_an_input_without_a_deprecation_message_has_none(self):
+        self.assertIsNone(self.inputs({"a": {}, "b": {}}).optional[0].deprecation)
+
     def test_an_input_whose_spec_is_not_a_mapping_still_gives_a_row(self):
         body = self.inputs({"a": None, "b": "text"})
 

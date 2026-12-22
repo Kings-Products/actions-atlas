@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from ..model import RefKind
+from ..model import RefKind, Workflow
 from ._context import SiteContext
 from ._graph import graph_body
 from ._jobs import jobs_body
@@ -14,7 +12,16 @@ from ._refs import see_also_workflow, used_by
 from ._runners import runner_icons
 from ._text import is_required, mapping
 from ._usage import permission_tags, permission_union, workflow_usage
-from ._views import DocPage, Header, Link, MetaItem, PermissionsBody, Section, UsageBody
+from ._views import (
+    DocPage,
+    Header,
+    Link,
+    MetaItem,
+    PermissionsBody,
+    Section,
+    SectionKind,
+    UsageBody,
+)
 
 PAGE_ID = "w"
 LONG_INPUT_LIST = 15
@@ -48,13 +55,13 @@ def _header(ctx: SiteContext, links: PageLinks, key: str) -> Header:
     )
 
 
-def _permissions_section(workflow: Any) -> Section | None:
+def _permissions_section(workflow: Workflow) -> Section | None:
     if workflow.permissions is None:
         return None
     return Section(
         id=f"{PAGE_ID}-perms",
         title="Permissions",
-        kind="permissions",
+        kind=SectionKind.PERMISSIONS,
         body=PermissionsBody(
             permission_tags(workflow.permissions), permission_tags(permission_union(workflow))
         ),
@@ -79,7 +86,7 @@ def _parameter_sections(ctx: SiteContext, links: PageLinks, key: str) -> list[Se
             Section(
                 f"{PAGE_ID}-inputs",
                 "Inputs",
-                "inputs",
+                SectionKind.INPUTS,
                 inputs_body(ctx, PAGE_ID, inputs, True, links, key),
                 len(inputs),
                 note,
@@ -90,7 +97,7 @@ def _parameter_sections(ctx: SiteContext, links: PageLinks, key: str) -> list[Se
             Section(
                 f"{PAGE_ID}-secrets",
                 "Secrets",
-                "secrets",
+                SectionKind.SECRETS,
                 secrets_body(ctx, PAGE_ID, secrets, links, key),
                 len(secrets),
             )
@@ -100,7 +107,7 @@ def _parameter_sections(ctx: SiteContext, links: PageLinks, key: str) -> list[Se
             Section(
                 f"{PAGE_ID}-outputs",
                 "Outputs",
-                "outputs",
+                SectionKind.OUTPUTS,
                 outputs_body(ctx, PAGE_ID, outputs, links, key),
                 len(outputs),
             )
@@ -114,7 +121,13 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
     if workflow.reusable:
         usage = workflow_usage(ctx, f"{PAGE_ID}-yaml", key)
         sections.append(
-            Section(f"{PAGE_ID}-usage", "Usage", "usage", UsageBody((usage,)), note=_USAGE_NOTE)
+            Section(
+                f"{PAGE_ID}-usage",
+                "Usage",
+                SectionKind.USAGE,
+                UsageBody((usage,)),
+                note=_USAGE_NOTE,
+            )
         )
     if workflow.jobs:
         single = len(workflow.jobs) == 1
@@ -122,7 +135,7 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
             Section(
                 f"{PAGE_ID}-graph",
                 "Job" if single else "Graph",
-                "graph",
+                SectionKind.GRAPH,
                 graph_body(ctx, links, PAGE_ID, key),
                 len(workflow.jobs),
                 wide=True,
@@ -132,11 +145,11 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
             Section(
                 f"{PAGE_ID}-jobs",
                 "Jobs",
-                "jobs",
+                SectionKind.JOBS,
                 jobs_body(ctx, links, PAGE_ID, workflow.jobs, workflow.job_os),
                 len(workflow.jobs),
-                "What the graph does not show: runner, permissions, matrix, condition and the "
-                "values passed on. Steps live in the graph.",
+                "Each job's settings in full: runner, needs, permissions, matrix, condition and "
+                "what it passes in with, secrets and outputs. Steps live in the graph.",
             )
         )
     sections += _parameter_sections(ctx, links, key)
@@ -145,10 +158,12 @@ def _sections(ctx: SiteContext, links: PageLinks, key: str) -> tuple[Section, ..
         sections.append(permissions)
     users = used_by(ctx, links, RefKind.WORKFLOW, key)
     if users:
-        sections.append(Section(f"{PAGE_ID}-used", "Used by", "refs", users, len(users.rows)))
+        sections.append(
+            Section(f"{PAGE_ID}-used", "Used by", SectionKind.REFS, users, len(users.rows))
+        )
     related = see_also_workflow(ctx, links, key)
     if related:
-        sections.append(Section(f"{PAGE_ID}-see", "See Also", "refs", related))
+        sections.append(Section(f"{PAGE_ID}-see", "See Also", SectionKind.REFS, related))
     return tuple(sections)
 
 

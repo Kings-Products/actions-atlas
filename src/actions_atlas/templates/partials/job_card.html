@@ -37,10 +37,11 @@
 
 {% macro job_card(card) %}
 {% set drawn = card.drawn_needs|join(' ') %}
+{% set passes = card.indirect_needs|join(' ') %}
 {% set head %}<span class="jobc-name">{{ card.id }}</span>{% if card.runner %}<span class="jobc-run">{{ runner(card.runner) }}</span>{% endif %}{% endset %}
 {# A job that calls a reusable workflow links to it instead of listing steps. #}
 {% if card.is_call %}
-<article class="jobc jobc-call os-{{ card.os_class }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}">
+<article class="jobc jobc-call os-{{ card.os_class }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}" data-passes="{{ passes }}">
   {% set tag = 'a' if card.calls else 'div' %}
   <{{ tag }} class="jobc-head"{% if card.calls %} href="{{ card.calls.href }}" aria-label="Job {{ card.id }}: opens the workflow {{ card.calls.text }}"{% endif %}>
     {{ head }}
@@ -50,7 +51,7 @@
   {{ flow(card) }}
 </article>
 {% else %}
-<article class="jobc os-{{ card.os_class }}{{ ' is-open' if card.open else '' }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}">
+<article class="jobc os-{{ card.os_class }}{{ ' is-open' if card.open else '' }}" data-job="{{ card.id }}" data-col="{{ card.column }}" data-needs="{{ drawn }}" data-passes="{{ passes }}">
   <button type="button" class="jobc-head" aria-expanded="{{ 'true' if card.open else 'false' }}" aria-controls="{{ card.steps_id }}">
     {{ head }}
     <span class="jobc-meta">{{ marks(card) }}<span class="jobc-count">{{ icon('chevron') }}{{ card.step_count }}</span></span>

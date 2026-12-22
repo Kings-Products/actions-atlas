@@ -3,9 +3,66 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from enum import StrEnum
+from typing import TypeAlias
 
 from markupsafe import Markup
+
+
+class SectionKind(StrEnum):
+    """What a page section holds; the value is the name of its template."""
+
+    USAGE = "usage"
+    GRAPH = "graph"
+    JOBS = "jobs"
+    INPUTS = "inputs"
+    OUTPUTS = "outputs"
+    SECRETS = "secrets"
+    PERMISSIONS = "permissions"
+    REFS = "refs"
+    STEPS = "steps"
+    ENTRY_POINT = "entrypoint"
+
+
+class InputsMode(StrEnum):
+    """How the inputs of a page are presented."""
+
+    SINGLE = "single"
+    TABLE = "table"
+    FILTERED = "filtered"
+
+
+class LegendKind(StrEnum):
+    """The sample drawn for an entry of the graph legend."""
+
+    SWATCH = "swatch"
+    MARK = "mark"
+    LINE = "line"
+    HANDOFF = "hmark"
+
+
+class LineStyle(StrEnum):
+    """How a line of the graph, and its legend sample, is drawn."""
+
+    SOLID = "solid"
+    DASHED = "dashed"
+    DOTTED = "dotted"
+
+
+class TerminalSide(StrEnum):
+    """Which end of the graph a terminal sits at."""
+
+    IN = "in"
+    OUT = "out"
+
+
+class FactKind(StrEnum):
+    """How the value of a job fact is shown."""
+
+    TEXT = "text"
+    RUNNER = "runner"
+    EXPRESSION = "expr"
+    PAIRS = "pairs"
 
 
 @dataclass(frozen=True)
@@ -28,10 +85,11 @@ class TocItem:
 
 @dataclass(frozen=True)
 class SidebarItem:
-    """A link in the sidebar tree."""
+    """A link in the sidebar tree; `title` is the full name, for a label cut by the width."""
 
     name: str
     label: str
+    title: str
     href: str
     current: bool = False
     deprecated: bool = False
@@ -83,6 +141,7 @@ class ParamRow:
     default: str | None = None
     value: str | None = None
     description: Markup | None = None
+    deprecation: Markup | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +151,7 @@ class InputsTable:
     typed: bool
     required: tuple[ParamRow, ...]
     optional: tuple[ParamRow, ...]
-    mode: str = "table"
+    mode: InputsMode = InputsMode.TABLE
 
 
 @dataclass(frozen=True)
@@ -100,7 +159,7 @@ class InputsSingle:
     """A lone input, shown as a definition."""
 
     row: ParamRow
-    mode: str = "single"
+    mode: InputsMode = InputsMode.SINGLE
 
 
 @dataclass(frozen=True)
@@ -121,7 +180,7 @@ class InputsFiltered:
     total: int
     groups: tuple[InputGroup, ...]
     types: tuple[tuple[str, int], ...]
-    mode: str = "filtered"
+    mode: InputsMode = InputsMode.FILTERED
 
 
 @dataclass(frozen=True)
@@ -212,14 +271,20 @@ class UsageBody:
     blocks: tuple[CodeBlock, ...]
 
 
+SectionBody: TypeAlias = (
+    "InputsSingle | InputsTable | InputsFiltered | OutputsBody | SecretsBody | PermissionsBody"
+    " | RefList | StepsBody | EntryPointBody | UsageBody | GraphBody | JobsBody"
+)
+
+
 @dataclass(frozen=True)
 class Section:
     """A titled section of a page; `kind` picks the template of its body."""
 
     id: str
     title: str
-    kind: str
-    body: Any
+    kind: SectionKind
+    body: SectionBody
     count: int | None = None
     note: str | None = None
     wide: bool = False
@@ -263,10 +328,11 @@ class Header:
 
 @dataclass(frozen=True)
 class Banner:
-    """Notice that sends the reader to a replacement."""
+    """Notice on a deprecated action: a link to its replacement, or the message alone."""
 
-    target: str
-    href: str
+    target: str | None = None
+    href: str | None = None
+    message: Markup | None = None
 
 
 @dataclass(frozen=True)
@@ -402,6 +468,7 @@ class JobCard:
     column: int
     needs: tuple[str, ...]
     drawn_needs: tuple[str, ...]
+    indirect_needs: tuple[str, ...]
     os_class: str
     runner: Runner | None
     marks: tuple[JobMark, ...]
@@ -427,7 +494,7 @@ class JobCard:
 class Terminal:
     """A dashed entry or exit of the graph."""
 
-    side: str
+    side: TerminalSide
     index: int
     job: str
     kind_label: str
@@ -439,11 +506,11 @@ class Terminal:
 class LegendItem:
     """An entry of the graph legend."""
 
-    kind: str
+    kind: LegendKind
     label: str
     icon: str | None = None
     os_class: str | None = None
-    dashed: bool = False
+    line: LineStyle = LineStyle.SOLID
     mark: str | None = None
 
 
@@ -467,6 +534,7 @@ class GraphBody:
     pad_bottom: int
     expand_all: bool
     caption: Markup
+    geometry: str
     order_label: str
     data_json: Markup
 
@@ -476,7 +544,7 @@ class JobFact:
     """A labelled fact of the Jobs section: `text`, `runner`, `expr` or `pairs`."""
 
     label: str
-    kind: str = "text"
+    kind: FactKind = FactKind.TEXT
     text: str = ""
     runner: Runner | None = None
     pairs: tuple[tuple[str, str], ...] = ()

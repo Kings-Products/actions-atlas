@@ -41,6 +41,14 @@ def text_of(value: Any) -> str | None:
     return result or None
 
 
+def condition_of(source: Mapping[str, Any]) -> str | None:
+    """The text of the `if:` key of a job or step, `false` included; None when there is none."""
+    value = source.get("if")
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return text_of(value)
+
+
 def is_required(spec: Mapping[str, Any]) -> bool:
     """Whether an input or secret is required: `true`, or the text `true` in any case."""
     required = spec.get("required")

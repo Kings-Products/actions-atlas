@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from jinja2 import Environment
@@ -14,11 +14,12 @@ from ._assets import SITE_JS, resolve_style, write_assets
 from ._catalog import build_catalog
 from ._context import SiteContext
 from ._environment import create_environment
-from ._links import INDEX_PATH
+from ._links import INDEX_PATH, PageLinks
+from ._names import ROOT_ACTION_KEY
 from ._options import SiteOptions
 from ._output import prepare_output, publish
 from ._sidebar import build_sidebar
-from ._views import PageShell
+from ._views import CatalogPage, DocPage, PageShell
 from ._workflow import build_workflow_page
 
 
@@ -37,7 +38,7 @@ class _SiteWriter:
         path: str,
         template: str,
         title: str,
-        build_page,
+        build_page: Callable[[PageLinks], CatalogPage | DocPage],
         current: tuple[str, str] | None,
     ) -> None:
         """Render one page.
@@ -128,7 +129,7 @@ def _render(ctx: SiteContext, staged: Path, custom_style: Path | None) -> list[s
         writer.write(
             page,
             "action.html",
-            key if key != "." else ctx.site_name,
+            key if key != ROOT_ACTION_KEY else ctx.site_name,
             lambda links, key=key: build_action_page(ctx, links, key),
             ("action", key),
         )
