@@ -2,7 +2,23 @@
 
 Python CLI (`actions-atlas`) that will read a GitHub Actions repository (`action.yml` files and
 reusable workflows) and generate a static reference site. Package `actions_atlas` under `src/`;
-`build` is still a stub that exits with code 2.
+`inspect` prints the JSON model, `build` is still a stub that exits with code 2.
+
+## Layout
+
+| Module | Role |
+|---|---|
+| `cli.py` | Argument parsing only |
+| `reader.py` | `read_repository`: runs the steps below and returns a `Model` |
+| `discovery.py` | Finds and parses action and workflow files; `skipped` reasons; runner `os` |
+| `references.py` | Resolves `uses` to local actions and workflows; `used_by` |
+| `handoffs.py` | Job edges, exits and entries (artifacts, composite actions, called workflows) |
+| `rules.py` | Declarative rule table and the `actions-atlas.yml` config |
+| `gitinfo.py` | `version`, `ref` and the repository name from git |
+| `model.py` | The dataclasses behind the JSON |
+
+Repository-specific knowledge never goes in the package: it belongs in the repo's `actions-atlas.yml`.
+Test repositories live in `tests/fixtures/`; small cases are built in a temp folder by `tests/helpers.py`.
 
 ## Commands
 

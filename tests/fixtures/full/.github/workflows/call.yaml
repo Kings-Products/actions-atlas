@@ -1,0 +1,14 @@
+name: call
+on:
+  workflow_call:
+    inputs:
+      label:
+        type: string
+        default: from-default
+jobs:
+  inner:
+    uses: ./.github/workflows/reusable.yml
+    with:
+      name: ${{ inputs.label }}
+  other:
+    uses: someone/else/.github/workflows/ci.yml@v1

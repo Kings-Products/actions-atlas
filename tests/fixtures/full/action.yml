@@ -1,0 +1,13 @@
+name: Root action
+description: Lives at the repository root.
+inputs:
+  token:
+    description: A token
+    required: true
+outputs:
+  result:
+    description: The result
+    value: ${{ steps.run.outputs.result }}
+runs:
+  using: node20
+  main: dist/index.js

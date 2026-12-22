@@ -1,0 +1,12 @@
+name: publish
+description: Publishes a release.
+inputs:
+  asset-path:
+    description: File to attach
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: ./actions/greet
+    - run: echo publishing
+      shell: bash

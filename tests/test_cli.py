@@ -1,6 +1,9 @@
 import contextlib
 import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from actions_atlas import __version__
 from actions_atlas.cli import NOT_IMPLEMENTED_EXIT_CODE, main
@@ -37,6 +40,56 @@ class BuildStubTests(unittest.TestCase):
     def test_a_subcommand_is_required(self):
         code, _, _ = run()
         self.assertEqual(code, 2)
+
+
+FULL = Path(__file__).parent / "fixtures" / "full"
+
+
+class InspectTests(unittest.TestCase):
+    def test_prints_the_model_as_json(self):
+        code, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")
+        model = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            list(model),
+            ["repository", "version", "ref", "actions", "workflows", "used_by", "skipped"],
+        )
+        self.assertEqual(model["repository"], "fixture/repo")
+        self.assertIn("git/publish", model["actions"])
+        self.assertEqual(out.splitlines()[1], ' "repository": "fixture/repo",')
+
+    def test_writes_a_utf8_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "model.json"
+            code, out, _ = run("inspect", str(FULL), "-o", str(target))
+            self.assertEqual((code, out), (0, ""))
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("workflows", json.loads(text))
+
+    def test_keeps_non_ascii_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "action.yml").write_text(
+                "name: caf\u00e9\nruns: {using: composite}\n", encoding="utf-8"
+            )
+            _, out, _ = run("inspect", tmp)
+            self.assertIn("caf\u00e9", out)
+
+    def test_the_same_input_gives_the_same_bytes(self):
+        self.assertEqual(run("inspect", str(FULL))[1], run("inspect", str(FULL))[1])
+
+    def test_a_missing_folder_is_a_usage_error(self):
+        code, _, err = run("inspect", "/no/such/folder")
+        self.assertEqual(code, 2)
+        self.assertIn("not a folder", err)
+
+    def test_an_invalid_config_is_a_usage_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "c.yml"
+            config.write_text("handoffs: 3\n", encoding="utf-8")
+            code, _, err = run("inspect", str(FULL), "--config", str(config))
+            self.assertEqual(code, 2)
+            self.assertIn("handoffs must be a list", err)
 
 
 if __name__ == "__main__":
