@@ -179,7 +179,7 @@ goes to `skipped`. The keys do not depend on the order files are found in.
 |---|---|
 | `repository`, `version`, `ref` | `owner/name` or null; highest reachable `X.Y.Z` / `vX.Y.Z` tag or null; commit SHA or null. `version` and `ref` (and `repository` when not given) are null unless the folder is the root of its git repository, not a folder inside one |
 | `actions.<key>` | `name`, `description`, `inputs`, `outputs`, `runs`, `type` (`composite`, `docker`, `node`, `unknown`), `using` (`runs.using`, trimmed; `runs` keeps it as written), `source`, `requirements` (`kind` `env` or `permission`, `name`, `text`, see Requirements below) |
-| `workflows.<key>` | `name`, `on` (raw), `triggers`, `reusable`, `os`, `permissions`, `concurrency`, `jobs`, `source`, `leading_comment`, `handoffs` |
+| `workflows.<key>` | `name`, `on` (raw), `triggers`, `reusable`, `scope` (`shared` or `repository`, see Shared and repository workflows below), `os`, `permissions`, `concurrency`, `jobs`, `source`, `leading_comment`, `handoffs` |
 | `workflows.<key>.jobs.<id>` | The job as written, plus `os` (derived; the model holds it apart from the raw job): `linux`, `windows`, `macos`, `expression`, `none` (calls a reusable workflow) or `unknown` (a label that names no system) |
 | `workflows.<key>.handoffs` | `edges` (`from`, `to`, `files`, `values`, and `uncertain` when true), `exits` and `entries` (`job`, `kind`, `name`, `via`, `if` for run artifacts, and `uncertain` when true) |
 | `used_by` | `action:<key>` or `workflow:<key>` to the sorted list of workflows and actions of the same repository that use it |
@@ -253,6 +253,28 @@ Notes:
   a step written in the job, else the local composite action that holds the step; `workflow <key>` for a
   called local workflow. Uploads inside local composite actions and called workflows are attributed to
   the calling job, with `${{ inputs.x }}` resolved from the caller's `with`, then the input default.
+
+### Shared and repository workflows
+
+The site lists the workflows other repositories can call apart from the ones that only serve the
+repository itself, in the sidebar and in the catalog:
+
+| Workflow | Listed under | Usage example |
+|---|---|---|
+| Declares `workflow_call` | Shared workflows | Yes |
+| Any other trigger only | Repository workflows | No |
+| Marked with `# atlas: repository` | Repository workflows, even with `workflow_call` | No |
+
+The mark is for a workflow that is callable only so that the repository's own workflows can share it.
+It goes on a line of its own, before the first key or right after `name:`, and never shows in the
+description:
+
+```yaml
+# atlas: repository
+name: pipeline
+```
+
+A repository that shares no workflow keeps a single "Workflows" list.
 
 ### Requirements
 

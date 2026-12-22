@@ -3,6 +3,20 @@ import unittest
 from actions_atlas.render._sidebar import build_sidebar
 from render.support import FULL_FILES, SiteCase
 
+MARKED = "# atlas: repository\nname: m\non: workflow_call\njobs: {}\n"
+CALLABLE = "name: c\non: workflow_call\njobs: {}\n"
+PUSH = "name: p\non: push\njobs: {}\n"
+
+
+def workflow_items(sidebar):
+    return [item for group in sidebar.workflow_groups for item in group.items]
+
+
+def groups(sidebar):
+    return [
+        (group.title, [item.label for item in group.items]) for group in sidebar.workflow_groups
+    ]
+
 
 class SidebarTests(SiteCase):
     def sidebar(self, current, here="index.html", files=None, **options):
@@ -31,17 +45,39 @@ class SidebarTests(SiteCase):
         }
         self.assertEqual(titles["tag"], "git/tag")
         self.assertEqual(titles["tools"], "tools")
-        self.assertEqual([w.title for w in sidebar.workflows], ["ci", "leaf", "push"])
+        self.assertEqual([w.title for w in workflow_items(sidebar)], ["ci", "leaf", "push"])
 
     def test_the_counts_cover_every_action_and_workflow(self):
         sidebar = self.sidebar(None)
 
-        self.assertEqual((sidebar.action_count, sidebar.workflow_count), (6, 3))
+        self.assertEqual((sidebar.action_count, len(workflow_items(sidebar))), (6, 3))
 
-    def test_workflows_are_listed_in_name_order(self):
-        sidebar = self.sidebar(None)
+    def test_workflows_are_listed_in_name_order_inside_each_group(self):
+        files = {
+            ".github/workflows/z.yml": CALLABLE,
+            ".github/workflows/b.yml": PUSH,
+            ".github/workflows/y.yml": CALLABLE,
+            ".github/workflows/a.yml": MARKED,
+        }
 
-        self.assertEqual([w.label for w in sidebar.workflows], ["ci", "leaf", "push"])
+        sidebar = self.sidebar(None, files=files)
+
+        self.assertEqual(
+            groups(sidebar),
+            [("Shared workflows", ["y", "z"]), ("Repository workflows", ["a", "b"])],
+        )
+
+    def test_a_repository_that_shares_no_workflow_keeps_one_plain_group(self):
+        files = {".github/workflows/a.yml": MARKED, ".github/workflows/b.yml": PUSH}
+
+        sidebar = self.sidebar(None, files=files)
+
+        self.assertEqual(groups(sidebar), [("Workflows", ["a", "b"])])
+
+    def test_a_group_without_workflows_is_left_out(self):
+        sidebar = self.sidebar(None, files={".github/workflows/a.yml": CALLABLE})
+
+        self.assertEqual(groups(sidebar), [("Shared workflows", ["a"])])
 
     def test_the_folder_of_the_current_action_starts_open(self):
         sidebar = self.sidebar(("action", "git/tag"), "actions/git/tag.html")
@@ -56,7 +92,7 @@ class SidebarTests(SiteCase):
     def test_the_current_page_is_marked_and_no_other(self):
         sidebar = self.sidebar(("workflow", "ci"), "workflows/ci.html")
 
-        marked = [w.label for w in sidebar.workflows if w.current]
+        marked = [w.label for w in workflow_items(sidebar) if w.current]
         self.assertEqual(marked, ["ci"])
         self.assertFalse(any(i.current for i in sidebar.root_actions))
 
@@ -69,7 +105,7 @@ class SidebarTests(SiteCase):
         sidebar = self.sidebar(("workflow", "ci"), "workflows/ci.html", files)
 
         self.assertEqual([i.current for i in sidebar.root_actions], [False])
-        self.assertEqual([w.current for w in sidebar.workflows], [True])
+        self.assertEqual([w.current for w in workflow_items(sidebar)], [True])
 
     def test_the_filter_is_offered_only_on_pages_other_than_the_catalog(self):
         self.assertFalse(self.sidebar(None).with_filter)
@@ -85,7 +121,7 @@ class SidebarTests(SiteCase):
         sidebar = self.sidebar(("action", "git/tag"), "actions/git/tag.html")
 
         self.assertEqual(sidebar.home_href, "../../index.html")
-        self.assertEqual(sidebar.workflows[0].href, "../../workflows/ci.html")
+        self.assertEqual(workflow_items(sidebar)[0].href, "../../workflows/ci.html")
 
     def test_the_names_used_by_the_filter_are_lower_case(self):
         files = {".github/workflows/Release.yml": "name: r\non: push\njobs: {}\n"}
@@ -93,7 +129,8 @@ class SidebarTests(SiteCase):
         sidebar = self.sidebar(None, files=files)
 
         self.assertEqual(
-            (sidebar.workflows[0].label, sidebar.workflows[0].name), ("Release", "release")
+            (workflow_items(sidebar)[0].label, workflow_items(sidebar)[0].name),
+            ("Release", "release"),
         )
 
     def test_the_version_is_taken_from_the_model(self):

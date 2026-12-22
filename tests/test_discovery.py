@@ -408,6 +408,22 @@ class WorkflowDiscoveryTests(RepoCase):
         flags = {key: workflow.reusable for key, workflow in found.workflows.items()}
         self.assertEqual(flags, {"a": True, "b": True, "c": True, "d": False, "e": False})
 
+    def test_a_workflow_is_shared_when_it_can_be_called_and_is_not_marked(self):
+        found = self.discover(
+            {
+                ".github/workflows/a.yml": "on: workflow_call\n",
+                ".github/workflows/b.yml": "on: [push, workflow_call]\n",
+                ".github/workflows/c.yml": "# atlas: repository\non: workflow_call\n",
+                ".github/workflows/d.yml": "on: push\n",
+            }
+        )
+
+        scopes = {key: str(workflow.scope) for key, workflow in found.workflows.items()}
+        self.assertEqual(
+            scopes, {"a": "shared", "b": "shared", "c": "repository", "d": "repository"}
+        )
+        self.assertTrue(found.workflows["c"].reusable)
+
     def test_a_broken_workflow_is_skipped(self):
         found = self.discover(
             {".github/workflows/a.yml": "on: [push\n", ".github/workflows/b.yml": "on: push\n"}

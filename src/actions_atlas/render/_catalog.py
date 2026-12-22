@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from ..model import ActionType
-from ._context import SiteContext
+from ..model import ActionType, WorkflowScope
+from ._context import SiteContext, WorkflowGroup
 from ._links import PageLinks
 from ._names import split_key
 from ._text import mapping, plural
@@ -50,7 +50,7 @@ def _workflow_row(ctx: SiteContext, links: PageLinks, key: str) -> CatalogRow:
     inputs = list(mapping(mapping(mapping(workflow.on).get("workflow_call")).get("inputs")))
     marks = (
         []
-        if workflow.reusable
+        if workflow.scope == WorkflowScope.SHARED
         else [CatalogMark(", ".join(workflow.triggers))]
         if workflow.triggers
         else []
@@ -76,9 +76,10 @@ def _actions_section(ctx: SiteContext, links: PageLinks) -> CatalogSection:
     return CatalogSection("c-actions", "Actions", tuple(groups), len(ctx.model.actions))
 
 
-def _workflows_section(ctx: SiteContext, links: PageLinks) -> CatalogSection:
-    rows = tuple(_workflow_row(ctx, links, key) for key in sorted(ctx.model.workflows))
-    return CatalogSection("c-workflows", "Workflows", (CatalogGroup("", rows),), len(rows))
+def _workflows_section(ctx: SiteContext, links: PageLinks, group: WorkflowGroup) -> CatalogSection:
+    rows = tuple(_workflow_row(ctx, links, key) for key in group.keys)
+    section_id = f"c-{group.title.lower().replace(' ', '-')}"
+    return CatalogSection(section_id, group.title, (CatalogGroup("", rows),), len(rows))
 
 
 def _summary(ctx: SiteContext) -> str:
@@ -89,20 +90,19 @@ def _summary(ctx: SiteContext) -> str:
         noun = "composite action" if every_composite else "action"
         parts.append(plural(len(actions), noun))
     if workflows:
-        reusable = sum(1 for w in workflows.values() if w.reusable)
-        parts.append(f"{plural(len(workflows), 'workflow')} ({reusable} reusable)")
+        shared = sum(1 for w in workflows.values() if w.scope == WorkflowScope.SHARED)
+        parts.append(f"{plural(len(workflows), 'workflow')} ({shared} shared)")
     if ctx.model.version and parts:
         parts.append(ctx.model.version)
     return " · ".join(parts)
 
 
 def build_catalog(ctx: SiteContext, links: PageLinks) -> CatalogPage:
-    """The catalog: actions by folder, then workflows; a section without items is left out."""
+    """The catalog: actions by folder, then workflows by group; an empty section is left out."""
     sections = []
     if ctx.model.actions:
         sections.append(_actions_section(ctx, links))
-    if ctx.model.workflows:
-        sections.append(_workflows_section(ctx, links))
+    sections += [_workflows_section(ctx, links, group) for group in ctx.workflow_groups]
     return CatalogPage(
         ctx.site_name, _summary(ctx), tuple(sections), item_count=sum(s.count for s in sections)
     )

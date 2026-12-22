@@ -37,6 +37,26 @@ class WorkflowPageTests(SiteCase):
 
         self.assertNotIn("Usage", read_page(site, "workflows/plain.html").section_titles())
 
+    def test_a_callable_workflow_kept_to_its_repository_shows_no_usage_section(self):
+        site = self.build({".github/workflows/own.yml": f"# atlas: repository{CALLABLE}"})
+
+        page = read_page(site, "workflows/own.html")
+
+        self.assertNotIn("Usage", page.section_titles())
+        self.assertNotIn("atlas: repository", page.text())
+
+    def test_the_label_above_the_title_says_who_the_workflow_is_for(self):
+        site = self.build(
+            {".github/workflows/callable.yml": CALLABLE, ".github/workflows/plain.yml": PLAIN}
+        )
+
+        labels = [
+            read_page(site, f"workflows/{name}.html").find("p", cls="eyebrow")[0].text
+            for name in ("callable", "plain")
+        ]
+
+        self.assertEqual(labels, ["Shared workflow", "Repository workflow"])
+
     def test_an_unknown_runner_keeps_its_raw_label_and_a_neutral_card(self):
         site = self.build({".github/workflows/callable.yml": CALLABLE})
 

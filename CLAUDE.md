@@ -14,7 +14,7 @@ prints the JSON model, `build` renders the site.
 | `model.py` | Dataclasses and `StrEnum`s behind the JSON (`RefKind` included); `YamlMapping` marks raw YAML kept as written |
 | `_discovery.py` | Finds and parses action and workflow files; `skipped` reasons; runner `os` |
 | `_yaml.py` | YAML 1.2 loading (`ParseError`) and conversion to JSON-safe values |
-| `_comments.py` | The description a workflow author wrote as a leading `#` comment |
+| `_comments.py` | The leading `#` comments of a workflow: its description and the `# atlas: repository` mark |
 | `_references.py` | Resolves `uses` to local actions and workflows; `used_by` |
 | `_handoffs.py` | Scans jobs, steps, composite actions and called workflows into per-job uploads, downloads, exits and entries |
 | `_flow.py` | Decides which downloads take which uploads (`needs` order, tracing of names) and builds a workflow's edges, exits and entries |

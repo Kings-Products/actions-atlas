@@ -19,6 +19,7 @@ from actions_atlas import (
     Skipped,
     SkippedKind,
     Workflow,
+    WorkflowScope,
 )
 
 
@@ -125,6 +126,7 @@ class ModelTests(unittest.TestCase):
                 "on",
                 "triggers",
                 "reusable",
+                "scope",
                 "os",
                 "permissions",
                 "concurrency",
@@ -219,6 +221,7 @@ def _workflow() -> Workflow:
         on="push",
         triggers=["push"],
         reusable=False,
+        scope=WorkflowScope.REPOSITORY,
         os=[],
         permissions=None,
         concurrency=None,

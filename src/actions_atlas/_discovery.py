@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ._comments import leading_comment
+from ._comments import is_marked_repository, leading_comment
 from ._references import WORKFLOWS_DIR
 from ._yaml import ParseError, jsonable, load_mapping, parse_mapping
 from .model import (
@@ -18,6 +18,7 @@ from .model import (
     Skipped,
     SkippedKind,
     Workflow,
+    WorkflowScope,
     YamlMapping,
 )
 
@@ -140,7 +141,7 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
 
     Args:
         data: The parsed file.
-        text: The raw file content, where the leading comment is read from.
+        text: The raw file content, where the leading comments are read from.
         source: Path of the file from the repository root.
     """
     data = jsonable(data)
@@ -148,11 +149,14 @@ def build_workflow(data: dict[Any, Any], text: str, source: str) -> Workflow:
     jobs = _job_mappings(data.get("jobs"))
     job_os = {job_id: runner_os(job) for job_id, job in jobs.items()}
     triggers = trigger_names(on)
+    reusable = "workflow_call" in triggers
+    shared = reusable and not is_marked_repository(text)
     return Workflow(
         name=_text(data.get("name")),
         on=on,
         triggers=triggers,
-        reusable="workflow_call" in triggers,
+        reusable=reusable,
+        scope=WorkflowScope.SHARED if shared else WorkflowScope.REPOSITORY,
         os=list(dict.fromkeys(job_os.values())),
         permissions=data.get("permissions"),
         concurrency=data.get("concurrency"),

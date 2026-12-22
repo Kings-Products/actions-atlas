@@ -1,7 +1,7 @@
 import textwrap
 import unittest
 
-from actions_atlas._comments import leading_comment
+from actions_atlas._comments import is_marked_repository, leading_comment
 
 
 def comment(text: str) -> str | None:
@@ -245,6 +245,32 @@ class LeadingCommentTests(unittest.TestCase):
         text = "# One.\n# ----------\n# Two.\non: push\n"
 
         self.assertEqual(comment(text), "One.\n\nTwo.")
+
+
+class RepositoryMarkTests(unittest.TestCase):
+    def test_the_mark_is_read_before_the_first_key_and_after_the_name(self):
+        for text in (
+            "# atlas: repository\non: push\n",
+            "name: x\n# atlas: repository\non: push\n",
+            "# Description.\nname: x\n# Atlas:repository\non: push\n",
+        ):
+            with self.subTest(text):
+                self.assertTrue(is_marked_repository(text))
+
+    def test_other_text_is_not_the_mark(self):
+        for text in (
+            "# Uses the atlas: repository pages.\non: push\n",
+            "# atlas: repositories\non: push\n",
+            "on: push\n# atlas: repository\n",
+            "name: '# atlas: repository'\non: push\n",
+        ):
+            with self.subTest(text):
+                self.assertFalse(is_marked_repository(text))
+
+    def test_the_mark_is_not_part_of_the_description(self):
+        text = "# atlas: repository\nname: x\n\n# Runs the checks.\non: push\n"
+
+        self.assertEqual(comment(text), "Runs the checks.")
 
 
 if __name__ == "__main__":
