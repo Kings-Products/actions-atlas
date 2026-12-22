@@ -1,8 +1,20 @@
 # Contributing
 
+## From an idea to a merge
+
+| Step | What to do |
+|---|---|
+| 1. Issue | [Open one](https://github.com/Kings-Products/actions-atlas/issues/new/choose) and wait for a maintainer to agree before writing code. A typo or another small fix can go straight to a pull request |
+| 2. Fork | Fork the repository and work in a branch of your fork: only maintainers push here |
+| 3. Pull request | Open it from your fork into `main`, with `Fixes #<issue>` in the text. [Pull requests](#pull-requests) has the rules |
+| 4. CI | On your first pull request, CI starts after a maintainer allows it |
+| 5. Review | A maintainer reviews it and merges it |
+
+A security problem never goes in an issue: see [SECURITY.md](./SECURITY.md).
+
 ## Set up
 
-Python 3.11 or newer and git.
+Python 3.11 or newer and git. Clone your fork instead when you are not a maintainer.
 
 ```bash
 git clone https://github.com/Kings-Products/actions-atlas
@@ -81,8 +93,9 @@ python -m http.server -d build/docs-site
 git -C ../actions-atlas.wiki push -u origin pr-<number>
 ```
 
-From a fork you cannot push to the wiki: put the text in the pull request description and a maintainer
-creates the branch.
+From a fork you cannot push to the wiki: put the text in the pull request description. A maintainer
+creates the branch, and merges it into the wiki by hand after the merge, because the automatic sync
+cannot write from a fork.
 
 The build also checks the links, the CLI options and the `flow-comment` inputs against the code. The
 wiki has a single published version, so when a merge into an `epic/**` branch publishes a new option,
@@ -98,7 +111,7 @@ The site is published by each release. To publish a text or site fix without one
 |---|---|
 | Target | `main` or an `epic/**` branch |
 | Scope | One change per pull request |
-| Title | `[MINOR] Add the parser`: `[PATCH]`, `[MINOR]` or `[NONE]`, with an optional card bracket before it (`[KTK-1][PATCH] ...`) |
+| Title | `[MINOR] Add the parser`: `[PATCH]`, `[MINOR]` or `[NONE]`, with an optional card bracket before it (`[KTK-1][PATCH] ...`). The maintainer fixes it when it is wrong and re-runs the check |
 | `[MAJOR]` | Only when the maintainer asks: the project stays on 0.x |
 | Drafts | CI runs only on pull requests that are ready for review |
 | Checks | `Result` is the check that must pass |

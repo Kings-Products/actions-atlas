@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in Actions Atlas does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here: use the private form linked on the previous page.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you got and what you expected. Paste the full error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The smallest `action.yml` or workflow that shows the problem, or a link to a public repository. Remove secrets and private names.
+      render: yaml
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Actions Atlas version
+      description: The output of `actions-atlas --version`, or the commit or tag of the `flow-comment` action.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Python 3.13 on Ubuntu 24.04
+    validations:
+      required: true
