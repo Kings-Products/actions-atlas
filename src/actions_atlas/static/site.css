@@ -85,9 +85,8 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 }
 .main { padding: var(--s7) var(--s5) 96px 56px; min-width: 0; }
 .doc { display: grid; grid-template-columns: minmax(0, 1fr) var(--w-panel); column-gap: var(--w-gutter); align-items: start; }
-.col-main { grid-column: 1; min-width: 0; }
-.col-main > :not(.wide):not(.mtoc) { max-width: var(--w-content); margin-inline: auto; }
-.col-main > .wide { max-width: var(--w-graph); margin-inline: auto; }
+.col-main { grid-column: 1; min-width: 0; container: main-col / inline-size; }
+.col-main > :not(.mtoc) { max-width: var(--w-content); margin-inline: auto; }
 .col-side { grid-column: 2; min-width: 0; display: grid; gap: var(--s5); }
 .col-side.sticky { position: sticky; top: var(--s5); }
 .span-all { grid-column: 1 / -1; min-width: 0; }
@@ -314,7 +313,7 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .swatch.os-call { border-width: 1px; }
 .lsample path { stroke: var(--text-3); stroke-width: 1.5; fill: none; }
 
-.graph-figure { position: relative; margin: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
+.graph-figure { --graph-w: min(100cqw, var(--w-graph)); position: relative; width: var(--graph-w); margin: 0 calc((100% - var(--graph-w)) / 2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
 .graph-figure.can-right::after, .graph-figure.can-left::before { content: ""; position: absolute; top: 44px; bottom: 0; width: 40px; pointer-events: none; z-index: 3; background: color-mix(in srgb, var(--bg-subtle) 80%, transparent); }
 .graph-figure.can-right::after { right: 0; border-right: 2px solid var(--accent); border-radius: 0 var(--r-md) var(--r-md) 0; }
 .graph-figure.can-left::before { left: 0; border-left: 2px solid var(--accent); border-radius: var(--r-md) 0 0 var(--r-md); }

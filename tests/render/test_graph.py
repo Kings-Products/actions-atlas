@@ -181,6 +181,20 @@ class GraphPageTests(SiteCase):
         self.assertEqual(len(page.find("button", cls="term")), 1)
         self.assertIn('"files": ["dist"]', (site / "workflows/w.html").read_text(encoding="utf-8"))
 
+    def test_a_terminal_shows_its_full_name_on_hover(self):
+        name = "installer-of-the-latest-release-asset-with-a-long-name"
+        site = self.build(
+            {
+                ".github/workflows/w.yml": "on: push\njobs:\n"
+                "  c: {runs-on: ubuntu-latest, steps: [{uses: actions/upload-artifact@v4,"
+                f" with: {{name: {name}, path: o}}}}]}}\n"
+            }
+        )
+
+        terminal = read_page(site, "workflows/w.html").find("button", cls="term")[0]
+
+        self.assertIn(name, terminal.attrs["title"])
+
     def test_the_graph_data_cannot_close_its_script_element(self):
         site = self.build(
             {
