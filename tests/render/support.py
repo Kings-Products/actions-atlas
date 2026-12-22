@@ -8,6 +8,8 @@ from urllib.parse import unquote, urlsplit
 
 from actions_atlas.model import Model
 from actions_atlas.render import SiteOptions, build_site
+from actions_atlas.render._context import SiteContext
+from actions_atlas.render._links import PageLinks
 from helpers import RepoCase
 
 _VOID = {"br", "hr", "img", "input", "link", "meta", "path", "circle", "rect", "use"}
@@ -155,6 +157,17 @@ class SiteCase(RepoCase):
         site = Path(tmp.name)
         build_site(model, site, SiteOptions(**options), self.root.name)
         return site
+
+    def context(
+        self, files: dict[str, str], repository: str | None = "acme/tools", **options
+    ) -> SiteContext:
+        """Read the files as a repository and prepare the shared state of its page builders."""
+        model = self.read(files, repository=repository)
+        return SiteContext.create(model, SiteOptions(**options), self.root.name)
+
+    def links(self, ctx: SiteContext, here: str = "index.html") -> PageLinks:
+        """Link builder of the page at `here`."""
+        return ctx.links(here)
 
     def tree(self, site: Path) -> dict[str, bytes]:
         """Every file of the site with its bytes."""

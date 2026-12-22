@@ -46,6 +46,14 @@ class PageSetTests(SiteCase):
 
         self.assertTrue((site / ".nojekyll").is_file())
 
+    def test_the_marker_file_is_empty_and_is_rewritten_when_a_build_replaces_it(self):
+        site = self.build(FULL_FILES)
+        (site / ".nojekyll").write_text("stale", encoding="utf-8")
+
+        build_site(read_repository(self.root, "acme/tools"), site)
+
+        self.assertEqual((site / ".nojekyll").read_bytes(), b"")
+
     def test_a_second_build_replaces_the_pages_of_the_first(self):
         site = self.build(FULL_FILES)
         stale = site / "actions" / "gone.html"
