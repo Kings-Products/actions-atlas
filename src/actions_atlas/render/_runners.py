@@ -54,7 +54,7 @@ def job_runner(
             label, href, noun = target.target, links.action(target.target), "action"
         else:
             label, href, noun = str(job["uses"]), target.target, "reusable workflow"
-        return Runner(label, f"Calls the {noun} {label}", "workflow", href)
+        return Runner(label, f"Calls the {noun} {label}", "workflow", href, noun)
     label = runs_on_text(job)
     if label is None:
         return None

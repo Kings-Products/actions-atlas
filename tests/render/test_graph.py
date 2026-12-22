@@ -251,6 +251,35 @@ class GraphPageTests(SiteCase):
         head = read_page(site, "workflows/w.html").find("a", cls="jobc-head")[0]
         self.assertEqual(head.attrs["href"], "../actions/build.html")
 
+    def test_a_job_that_uses_a_local_action_is_announced_as_an_action(self):
+        site = self.build(
+            {
+                "actions/build/action.yml": "name: b\nruns: {using: composite, steps: []}\n",
+                ".github/workflows/w.yml": "on: push\njobs:\n  j: {uses: ./actions/build}\n",
+            }
+        )
+
+        page = read_page(site, "workflows/w.html")
+
+        head = page.find("a", cls="jobc-head")[0]
+        self.assertEqual(head.attrs["aria-label"], "Job j: opens the action build")
+        self.assertIn("calls action", page.text())
+        self.assertNotIn("calls workflow", page.text())
+
+    def test_a_job_that_calls_a_reusable_workflow_is_announced_as_a_workflow(self):
+        site = self.build(
+            {
+                ".github/workflows/leaf.yml": "on: workflow_call\njobs:\n  x: {runs-on: ubuntu-latest, steps: []}\n",
+                ".github/workflows/w.yml": "on: push\njobs:\n  j: {uses: ./.github/workflows/leaf.yml}\n",
+            }
+        )
+
+        page = read_page(site, "workflows/w.html")
+
+        head = page.find("a", cls="jobc-head")[0]
+        self.assertEqual(head.attrs["aria-label"], "Job j: opens the reusable workflow leaf")
+        self.assertIn("calls workflow", page.text())
+
     def test_a_job_condition_of_false_still_marks_the_card(self):
         page = self.graph("on: push\njobs:\n  a: {runs-on: ubuntu-latest, if: false, steps: []}\n")
 
