@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "Generates a static reference documentation site from a GitHub Actions repository."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "Guilherme Reis"}]
 classifiers = [
     "Programming Language :: Python :: 3",
