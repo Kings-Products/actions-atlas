@@ -46,7 +46,7 @@ actions-atlas build <repo> -o <folder> [--repository owner/name] [--config rules
 |---|---|
 | `-o`, `--output` | Folder to write the site into (required): missing, empty, or holding an earlier build; see "The output folder" below |
 | `--repository`, `--config` | Same as `inspect` |
-| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: `vN` when the version is `vN.x.y` and the tag `vN` exists, else the version tag, else the default branch of the clone, else `main`. "View source" links are written only when the remote is on github.com or unknown |
+| `--ref` | Git ref written in the `uses:` snippets and "View source" links. Default: the moving major tag (`N` or `vN`, the release tag's own prefix first) when it exists, else the version tag, else the default branch of the clone, else `main`. "View source" links are written only when the remote is on github.com or unknown |
 | `--coverage` | JSON file with test coverage per action; see below. A key that is not an action warns on stderr |
 | `--style` | `default`, or the path of a CSS file loaded after the built-in sheet; see below |
 | `--embed` | Pages without sidebar and theme toggle (content and "On this page" stay), for an iframe |

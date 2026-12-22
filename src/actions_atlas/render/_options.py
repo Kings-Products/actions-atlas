@@ -11,7 +11,7 @@ from pathlib import Path
 from ..model import Model
 
 DEFAULT_BRANCH = "main"
-_MAJOR_TAG = re.compile(r"^(v\d+)\.\d+\.\d+$")
+_RELEASE_TAG = re.compile(r"^(v?)(\d+)\.\d+\.\d+$")
 
 
 class Style(StrEnum):
@@ -59,14 +59,20 @@ def resolve_ref(model: Model, options: SiteOptions) -> str:
         options: Build options; `ref` wins when set.
 
     Returns:
-        `vN` for a `vN.x.y` version when the tag `vN` exists, the version tag itself otherwise,
+        the moving major tag (`N` or `vN`, the release tag's own prefix first) when it exists, the
+        version tag itself otherwise,
         then the default branch when there is no version.
     """
     if options.ref:
         return options.ref
     if model.version:
-        major = _MAJOR_TAG.match(model.version)
-        return major.group(1) if major and major.group(1) in options.tags else model.version
+        release = _RELEASE_TAG.match(model.version)
+        if release:
+            prefix, number = release.groups()
+            for candidate in (f"{prefix}{number}", f"{'' if prefix else 'v'}{number}"):
+                if candidate in options.tags:
+                    return candidate
+        return model.version
     return options.default_branch or DEFAULT_BRANCH
 
 

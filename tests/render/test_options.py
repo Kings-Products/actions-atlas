@@ -25,6 +25,27 @@ class ResolveRefTests(unittest.TestCase):
 
         self.assertEqual(resolve_ref(model("v2.50.1"), options), "v2.50.1")
 
+    def test_a_version_without_a_prefix_gives_a_v_major_when_only_that_exists(self):
+        options = SiteOptions(tags=frozenset({"3.8.0", "v3"}))
+
+        self.assertEqual(resolve_ref(model("3.8.0"), options), "v3")
+
+    def test_a_v_prefixed_version_gives_an_unprefixed_major_when_only_that_exists(self):
+        options = SiteOptions(tags=frozenset({"v2.50.1", "2"}))
+
+        self.assertEqual(resolve_ref(model("v2.50.1"), options), "2")
+
+    def test_the_prefix_of_the_release_tag_wins_when_both_majors_exist(self):
+        options = SiteOptions(tags=frozenset({"3", "v3"}))
+
+        self.assertEqual(resolve_ref(model("3.8.0"), options), "3")
+        self.assertEqual(resolve_ref(model("v3.8.0"), options), "v3")
+
+    def test_an_unprefixed_version_without_any_major_tag_is_used_as_it_is(self):
+        options = SiteOptions(tags=frozenset({"3.8.0", "v4"}))
+
+        self.assertEqual(resolve_ref(model("3.8.0"), options), "3.8.0")
+
     def test_a_version_is_used_as_it_is_when_the_tags_are_unknown(self):
         self.assertEqual(resolve_ref(model("v2.50.1"), SiteOptions()), "v2.50.1")
 
