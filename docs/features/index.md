@@ -43,7 +43,8 @@ leading `name:`. These are left out of it:
 | Editor and linter directives | `yaml-language-server`, `yamllint`, `zizmor`, `shellcheck`, `vim` |
 | Separator lines and the [repository mark](shared-workflows.md#the-mark) | `# -----` |
 
-A description that only mentions those words stays.
+A description that only mentions those words stays. A line with only `#`, or a separator line, ends a
+paragraph; an empty line does not, so keep a `#` line between a licence notice and the description.
 
 ## How YAML is read
 

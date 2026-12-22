@@ -30,11 +30,11 @@ Only `.github/workflows` is read, on both sides: no `action.yml`, no configurati
 | A job's display name, `needs`, `if`, `runs-on`, `uses`, `with`, `secrets`, `permissions`, `strategy` or `environment` | An amber box labelled `renamed`, `needs`, `condition`, `runner`, `called workflow`, `inputs`, `secrets`, `permissions`, `matrix` or `environment` |
 | Any other key of a job (`env`, `timeout-minutes`, `container`, `outputs`, ...) | The same box, labelled `settings` |
 | A job's steps | An amber box holding the [steps](#steps) |
-| A workflow's `on` | An amber trigger node labelled `trigger changed` |
+| A workflow's `on` | An amber trigger node labelled `trigger changed`, and "Workflow-level changes: trigger." under the heading |
 | A workflow's `name`, `permissions`, `env`, `concurrency`, `defaults` or another top-level key | A line under the heading: "Workflow-level changes: permissions, env." |
 | A file renamed with the same content | One entry, "renamed from" the old file |
 | A file whose extension changed along with its content (`w.yml` to `w.yaml`) | One renamed workflow |
-| A file that cannot be read on either side | "could not be read" with the reason, also on stderr; never shown as new or removed. Not reported when identical on both sides |
+| A file that cannot be read on either side | "could not be read" with the reason, also on stderr; never shown as new or removed. When it replaces a file of the same name with the other extension, "renamed from" the old file is added. Not reported when identical on both sides |
 
 `needs: a` and `needs: [a]` are equal.
 
@@ -59,7 +59,7 @@ not a removal plus an addition. A version label shortens only a 40-character com
 | Box | A job: name, what it does (called workflow, the action of a single step, or the step count) and the change |
 | Order | Jobs follow `needs` |
 | Edge | A `needs`. One that other edges already imply is not drawn (up to 300 jobs) |
-| Edge label | The job's `if`, on its first incoming edge, cut at 60 characters |
+| Edge label | The job's `if`, on its first incoming edge, without the `github.event.` and `needs.<job>.outputs.` prefixes, cut at 60 characters |
 | `needs unknown job` | A `needs` that names no job of that file |
 | Green, amber, red dashed | New, changed, removed. The state is always written in words too |
 

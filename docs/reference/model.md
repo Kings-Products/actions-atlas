@@ -64,6 +64,12 @@ See [Handoffs](../features/handoffs.md) for what each one means.
 | `exits` | `job`, `kind`, `name`, `via`, `if` (run artifacts with a condition), and `uncertain` when true |
 | `entries` | Same as `exits` |
 
+| `kind` | What it is |
+|---|---|
+| `run-artifact` | An artifact of the run, or one read from another run |
+| `release-asset`, `pages` | From the [built-in rules](../features/handoffs.md#rules) |
+| Any other text | From a rule of your own |
+
 | `via` | Where the step is |
 |---|---|
 | `step` | Written in the job |

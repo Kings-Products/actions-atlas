@@ -5,9 +5,10 @@
 | Requirement | Version |
 |---|---|
 | Python | 3.11 or newer |
-| git | Needed for the repository name, version, links and `flow` |
+| git | Needed to install, and for the repository name, version, links and `flow` |
 
 ```bash
+python3 -m venv .venv && . .venv/bin/activate
 pip install git+https://github.com/Kings-Products/actions-atlas
 actions-atlas --version
 ```

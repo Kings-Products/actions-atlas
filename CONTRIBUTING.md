@@ -8,7 +8,7 @@ Python 3.11 or newer and git.
 git clone https://github.com/Kings-Products/actions-atlas
 cd actions-atlas
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e . ruff
+pip install -e . ruff==0.17.7
 ```
 
 ## Test
@@ -32,7 +32,8 @@ where that is a failure. CI runs the tests on Python 3.11 and 3.13.
 ruff check . && ruff format --check .
 ```
 
-CI pins the ruff version.
+That is the ruff version CI uses, the default of `python-module-ci` in
+[KingsActions](https://github.com/Kings-Platform/KingsActions).
 
 ## Code standards
 

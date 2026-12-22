@@ -61,6 +61,18 @@ def first_column(text, header):
     return [row.split("|")[1].strip() for row in table[1].splitlines()]
 
 
+def words(text):
+    return re.findall(r"[A-Za-z]{4,}", text)
+
+
+def missing_text(source, html):
+    """Whether the page has no text of its own, or its built version lost some of the words."""
+    text = re.sub(r"\]\([^)]*\)|\{[^}]*\}|<[^>]*>", " ", prose(source))
+    article = re.search(r"<article.*?</article>", html, re.S)
+    shown = set(words(re.sub(r"<[^>]*>", " ", article[0]))) if article else set()
+    return len(words(text)) < 20 or not set(words(text)) <= shown
+
+
 class NavigationTests(unittest.TestCase):
     def test_every_page_of_the_nav_exists_and_every_page_is_in_the_nav(self):
         self.assertEqual(nav_pages(), pages())
@@ -120,6 +132,16 @@ class AssetTests(unittest.TestCase):
         self.assertEqual((DOCS / "assets" / "favicon.svg").read_bytes(), product.read_bytes())
 
 
+class MissingTextTests(unittest.TestCase):
+    page = DOCS / "getting-started.md"
+
+    def test_a_page_with_headings_and_no_body_is_reported(self):
+        self.assertTrue(missing_text(self.page, "<article><h1>Getting started</h1></article>"))
+
+    def test_a_page_with_all_its_text_is_not_reported(self):
+        self.assertFalse(missing_text(self.page, f"<article>{prose(self.page)}</article>"))
+
+
 @unittest.skipUnless(BUILT.is_dir(), "the site is not built: run `zensical build --strict`")
 class BuiltSiteTests(unittest.TestCase):
     def test_every_page_is_complete(self):
@@ -132,7 +154,8 @@ class BuiltSiteTests(unittest.TestCase):
             html = built.read_text(encoding="utf-8") if built.is_file() else ""
             headings = re.findall(r"^##+ ", prose(DOCS / page), re.M)
             complete = html.rstrip().endswith("</html>") and "<h1" in html
-            if not complete or len(re.findall(r"<h[2-6] id=", html)) < len(headings):
+            all_headings = len(re.findall(r"<h[2-6] id=", html)) >= len(headings)
+            if not complete or not all_headings or missing_text(DOCS / page, html):
                 unfinished.append(page)
 
         self.assertEqual(unfinished, [], "rebuild with `zensical build --clean --strict`")

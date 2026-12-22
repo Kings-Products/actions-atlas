@@ -14,6 +14,7 @@ changes in the workflows.
 Python 3.11 or newer. There is no release yet, so install from git.
 
 ```bash
+python3 -m venv .venv && . .venv/bin/activate
 pip install git+https://github.com/Kings-Products/actions-atlas
 ```
 
