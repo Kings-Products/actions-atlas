@@ -21,6 +21,8 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 MARKER = "<!-- actions-atlas-flow -->"
@@ -38,7 +40,22 @@ MAX_BODY = 65_536
 BODY_BUDGET = MAX_BODY - 400
 """What marker, text and footer may take: the rest is room for the one-line failure warning."""
 ATTEMPTS = 3
-SECRET_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN", "DEFAULT_TOKEN")
+MAX_RETRY_WAIT = 60.0
+"""Longest pause before a retry, in seconds, whatever the server asks for."""
+# What git, venv and pip need from the runner. Everything else stays out, so a secret does not have
+# to be recognised by its name. PIP_* passes whole: the caller's index, proxy and certificates.
+_CHILD_VARIABLES = frozenset(
+    """
+    PATH PATHEXT HOME USER LOGNAME USERNAME USERPROFILE HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA
+    PROGRAMDATA ALLUSERSPROFILE PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 SYSTEMROOT SYSTEMDRIVE
+    WINDIR COMSPEC OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE TEMP TMP TMPDIR LANG LANGUAGE TZ
+    XDG_CONFIG_HOME XDG_CONFIG_DIRS XDG_CACHE_HOME
+    HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY
+    SSL_CERT_FILE SSL_CERT_DIR REQUESTS_CA_BUNDLE CURL_CA_BUNDLE GIT_SSL_CAINFO GIT_SSL_CAPATH
+    GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM
+    """.split()  # noqa: SIM905
+)
+_CHILD_PREFIXES = ("LC_", "PIP_")
 _GIT_OPTIONS = [
     "--no-optional-locks",
     "-c",
@@ -57,12 +74,20 @@ class ApiError(Exception):
     """A request the GitHub API refused or could not complete."""
 
     def __init__(
-        self, status: int, message: str, *, rate_limited: bool = False, retryable: bool = False
+        self,
+        status: int,
+        message: str,
+        *,
+        rate_limited: bool = False,
+        retryable: bool = False,
+        retry_after: float = 0.0,
     ) -> None:
         """Keep the HTTP status (0 when there was none) and how to treat the failure."""
         super().__init__(message)
         self.status = status
         self.rate_limited = rate_limited
+        self.retry_after = retry_after
+        """Seconds the server asked to wait before trying again, or 0."""
         self.retryable = retryable or rate_limited or status >= 500
 
     @property
@@ -77,6 +102,24 @@ def _is_rate_limited(headers: Mapping[str, str], body: str) -> bool:
         or headers.get("x-ratelimit-remaining") == "0"
         or "rate limit" in body.lower()
     )
+
+
+def _retry_after(value: str | None) -> float:
+    """Read a `Retry-After` header, in seconds or as an HTTP date; 0 when there is none to use."""
+    text = (value or "").strip()
+    if text.isascii() and text.isdigit():
+        return float(text)
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(when.timestamp() - time.time(), 0.0)
+
+
+class AlreadyMergedError(Exception):
+    """The base branch holds the pull request head, so a comparison would show nothing."""
 
 
 class GitHubApi:
@@ -123,7 +166,10 @@ class GitHubApi:
             text = _read_quietly(error)
             limited = _is_rate_limited(error.headers, text)
             raise ApiError(
-                error.code, f"{method} {url}: HTTP {error.code}", rate_limited=limited
+                error.code,
+                f"{method} {url}: HTTP {error.code}",
+                rate_limited=limited or error.code == 429,
+                retry_after=_retry_after(error.headers.get("Retry-After")),
             ) from error
         except (OSError, http.client.HTTPException, ValueError) as error:
             raise ApiError(0, f"{method} {url}: {error}", retryable=True) from error
@@ -143,7 +189,7 @@ class GitHubApi:
             except ApiError as error:
                 if not (retry and error.retryable) or attempt == ATTEMPTS:
                     raise
-                time.sleep(self.wait * attempt)
+                time.sleep(min(max(self.wait * attempt, error.retry_after), MAX_RETRY_WAIT))
         raise AssertionError("unreachable")  # pragma: no cover
 
     def pages(self, path: str) -> Iterator[dict]:
@@ -280,8 +326,18 @@ def mark_failed(api: GitHubApi, repo: str, number: int, sha: str) -> None:
 
 
 def _child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The environment of a child process: ours without any token, plus `extra`."""
-    env = {k: v for k, v in os.environ.items() if k not in SECRET_VARIABLES}
+    """The environment of a child process: the allowed part of ours, plus `extra`."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name.upper() in _CHILD_VARIABLES or name.upper().startswith(_CHILD_PREFIXES)
+    }
+    # setup-python sets no LD_LIBRARY_PATH here (update-environment: false), but in a container job
+    # an earlier step's may be what finds this interpreter's own library: keep that entry only.
+    library = os.path.normpath(Path(sys.base_prefix) / "lib")
+    entries = os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    if library in map(os.path.normpath, filter(None, entries)):
+        env["LD_LIBRARY_PATH"] = library
     return {**env, **(extra or {})}
 
 
@@ -292,7 +348,7 @@ def _run(
     timeout: int,
     extra_env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a child process with captured output, a time limit and no token in its environment."""
+    """Run a child process with captured output, a time limit and a reduced environment."""
     name = Path(command[0]).name
     try:
         return subprocess.run(
@@ -403,6 +459,10 @@ def resolve_base(repo: Path, requested: str, pull: Mapping) -> str:
     head or a merge commit of it (what `pull_request` checks out): the base is the merge's first
     parent, which is the base branch as it was when the merge was made, or the merge base with the
     base branch for the plain head, falling back to the base commit GitHub reported.
+
+    Raises:
+        AlreadyMergedError: The plain head is checked out and the base branch already holds it.
+        ValueError: The checkout cannot give the base.
     """
     if requested:
         if not _is_commit(repo, requested):
@@ -413,6 +473,11 @@ def resolve_base(repo: Path, requested: str, pull: Mapping) -> str:
     if head == head_sha:
         base = _merge_base(repo, f"origin/{pull['base']['ref']}")
         base = base or _merge_base(repo, pull["base"]["sha"])
+        if base == head_sha:
+            raise AlreadyMergedError(
+                "The base branch already holds the pull request head (it was merged): nothing is "
+                "compared and the comment stays as it is. Pass the `base` input to compare anyway"
+            )
     else:
         base = _merged_base(repo, "HEAD", head_sha)
         if base is None and not _is_shallow(repo):
@@ -555,6 +620,9 @@ def main(env: Mapping[str, str] | None = None) -> int:
         return 1
     try:
         markdown = _draw(env, pull)
+    except AlreadyMergedError as error:
+        _annotate("notice", str(error))
+        return 0
     except (ValueError, RuntimeError) as error:
         _annotate("error", str(error) or "flow failed")
         _report_failure(env, pull)

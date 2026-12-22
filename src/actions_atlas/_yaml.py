@@ -45,11 +45,19 @@ class ParseError(Exception):
 
 
 def _construct_int(loader: yaml.SafeLoader, node: yaml.Node) -> int:
-    """Build an int from a YAML 1.2 core integer: decimal with any leading zeros, `0o` or `0x`."""
+    """Build an int from a YAML 1.2 core integer: decimal with any leading zeros, `0o` or `0x`.
+
+    Raises:
+        ValueError: The number has more digits than the interpreter can write as text.
+    """
     text = str(loader.construct_scalar(node))
     if text[:2] in ("0o", "0x"):
-        return int(text[2:], 8 if text[1] == "o" else 16)
-    return int(text, 10)
+        number = int(text[2:], 8 if text[1] == "o" else 16)
+    else:
+        number = int(text, 10)
+    # Base 8 and 16 parse past the digit limit, and printing the number later would then crash.
+    str(number)
+    return number
 
 
 def _core_resolvers() -> dict[str, list[tuple[str, re.Pattern[str]]]]:

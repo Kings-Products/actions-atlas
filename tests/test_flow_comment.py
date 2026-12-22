@@ -391,6 +391,39 @@ class ApiErrorTests(unittest.TestCase):
                 self.assertFalse(caught.exception.refused)
                 self.assertEqual(self.fake.count("PATCH"), fc.ATTEMPTS)
 
+    def test_429_without_any_other_sign_is_retried(self):
+        self.fake.fail("PATCH", 429)
+
+        self.update()
+
+        self.assertEqual(self.fake.count("PATCH"), 2)
+        self.assertEqual(self.fake.comments[0]["body"], "new")
+
+    def slept(self, retry_after: str) -> float:
+        """Fail once with `retry_after` and return how long the client asked to sleep."""
+        self.fake.fail("PATCH", 429, {"Retry-After": retry_after})
+        with (
+            mock.patch.object(fc.time, "sleep") as sleep,
+            mock.patch.object(fc.time, "time", return_value=1_445_412_480.0),
+        ):
+            self.update()
+        return sleep.call_args.args[0]
+
+    def test_the_wait_is_what_retry_after_asks_for(self):
+        for value, seconds in (("7", 7.0), ("Wed, 21 Oct 2015 07:28:30 GMT", 30.0)):
+            with self.subTest(value):
+                self.assertEqual(self.slept(value), seconds)
+
+    def test_the_wait_is_capped_however_long_retry_after_is(self):
+        for value in ("3600", "9" * 5000, "Fri, 01 Jan 2100 00:00:00 GMT"):
+            with self.subTest(value[:20]):
+                self.assertEqual(self.slept(value), fc.MAX_RETRY_WAIT)
+
+    def test_a_retry_after_that_is_past_or_unreadable_adds_no_wait(self):
+        for value in ("Wed, 21 Oct 2015 07:00:00 GMT", "soon", "-5", "\u00b2"):
+            with self.subTest(value):
+                self.assertEqual(fc._retry_after(value), 0.0)
+
     def test_a_server_error_is_retried_until_it_works(self):
         self.fake.fail("PATCH", 500)
         self.fake.fail("PATCH", 502)
@@ -520,6 +553,22 @@ class ResolveBaseTests(unittest.TestCase):
 
         self.assertEqual(base, tip)
 
+    def test_a_plain_head_already_in_the_base_branch_has_nothing_to_compare(self):
+        head, _ = self.diverge()
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "main")
+        git(self.repo, "checkout", "-q", head)
+
+        with self.assertRaises(fc.AlreadyMergedError):
+            fc.resolve_base(self.repo, "", pull_of(head, base_sha=self.fork_point))
+
+    def test_a_merged_head_is_found_through_the_base_commit_without_the_remote_branch(self):
+        head, _ = self.diverge()
+
+        with self.assertRaises(fc.AlreadyMergedError):
+            fc.resolve_base(self.repo, "", pull_of(head, base_sha=head))
+
     def test_a_checkout_that_is_not_the_pull_request_is_refused(self):
         head, tip = self.diverge()
         git(self.repo, "checkout", "-q", "main")
@@ -582,6 +631,7 @@ class ResolveBaseTests(unittest.TestCase):
         }
         with (
             mock.patch.dict(os.environ, other_owner),
+            mock.patch.object(fc, "_CHILD_VARIABLES", fc._CHILD_VARIABLES | set(other_owner)),
             contextlib.redirect_stdout(io.StringIO()) as log,
             self.assertRaisesRegex(RuntimeError, "dubious ownership"),
         ):
@@ -591,7 +641,9 @@ class ResolveBaseTests(unittest.TestCase):
 
 
 class ChildProcessTests(unittest.TestCase):
-    """What the action's children may see: no token, no workspace folder, no workflow commands."""
+    """What the action's children may see: no secret, no workspace folder, no workflow commands."""
+
+    SECRETS = ("GH_TOKEN", "GITHUB_TOKEN", "DEFAULT_TOKEN")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -628,7 +680,7 @@ class ChildProcessTests(unittest.TestCase):
         self.assertEqual(pip_options["cwd"], self.tmp)
         self.assertEqual(venv_options["cwd"], self.tmp)
         for options in (venv_options, pip_options):
-            self.assertFalse(set(fc.SECRET_VARIABLES) & set(options["env"]))
+            self.assertFalse(set(self.SECRETS) & set(options["env"]))
         self.assertEqual(pip_options["env"]["SETUPTOOLS_SCM_PRETEND_VERSION"], "0.0.0+flowcomment")
 
     def test_the_flow_runs_isolated_in_the_temporary_folder_without_the_token(self):
@@ -639,7 +691,7 @@ class ChildProcessTests(unittest.TestCase):
         ((command, options),) = calls
         self.assertEqual(command[:4], ["py", "-I", "-m", "actions_atlas"])
         self.assertEqual(options["cwd"], self.tmp)
-        self.assertFalse(set(fc.SECRET_VARIABLES) & set(options["env"]))
+        self.assertFalse(set(self.SECRETS) & set(options["env"]))
 
     def test_git_runs_by_its_absolute_path_without_the_token(self):
         calls = self.record()
@@ -648,7 +700,46 @@ class ChildProcessTests(unittest.TestCase):
 
         ((command, options),) = calls
         self.assertTrue(Path(command[0]).is_absolute())
-        self.assertFalse(set(fc.SECRET_VARIABLES) & set(options["env"]))
+        self.assertFalse(set(self.SECRETS) & set(options["env"]))
+
+    def child_env(self, **variables: str) -> dict[str, str]:
+        with mock.patch.dict(os.environ, variables, clear=True):
+            return fc._child_env()
+
+    def test_a_secret_or_a_loader_variable_never_reaches_a_child(self):
+        names = """
+            NPM_TOKEN AWS_SECRET_ACCESS_KEY ACTIONS_RUNTIME_TOKEN INPUT_GITHUB-TOKEN SOMETHING
+            LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES PYTHONPATH PYTHONHOME
+            GIT_CONFIG_PARAMETERS
+        """.split()  # noqa: SIM905
+
+        env = self.child_env(**dict.fromkeys(names, "x"))
+
+        self.assertEqual(env, {})
+
+    def test_what_git_and_pip_need_reaches_a_child_in_any_letter_case(self):
+        names = """
+            PATH HOME SystemRoot TEMP LC_ALL https_proxy NO_PROXY SSL_CERT_FILE PIP_INDEX_URL
+            PIP_CERT GIT_SSL_CAINFO
+        """.split()  # noqa: SIM905
+
+        env = self.child_env(**dict.fromkeys(names, "x"))
+
+        self.assertEqual({name.upper() for name in env}, {name.upper() for name in names})
+
+    def test_only_the_interpreters_own_library_folder_stays_in_ld_library_path(self):
+        own = str(Path(sys.base_prefix) / "lib")
+
+        env = self.child_env(LD_LIBRARY_PATH=os.pathsep.join(["/elsewhere", own]))
+
+        self.assertEqual(env, {"LD_LIBRARY_PATH": own})
+
+    def test_the_library_folder_is_recognised_with_a_trailing_slash(self):
+        own = str(Path(sys.base_prefix) / "lib")
+
+        env = self.child_env(LD_LIBRARY_PATH=f"{own}/")
+
+        self.assertEqual(env, {"LD_LIBRARY_PATH": own})
 
     def test_git_is_told_not_to_start_programs_from_the_checkouts_config(self):
         calls = self.record()
@@ -736,6 +827,7 @@ class MainTests(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "base")
         self.base = fc._git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "head")
         self.summary = self.tmp / "summary.md"
         self.engine = Path(sys.executable)
         self.engine_folders: list[Path] = []
@@ -931,6 +1023,20 @@ class MainTests(unittest.TestCase):
         self.assertEqual(fake.writes(), [])
         self.assertFalse(self.summary.exists())
 
+    def test_a_rerun_after_the_merge_leaves_the_comment_and_ends_with_a_notice(self):
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        self.change()
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "change")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        fake = self.fake([mine(5, body_of("drawing"))])
+
+        code, log = self.quiet_main(fake)
+
+        self.assertEqual(code, 0)
+        self.assertTrue(log[-1].startswith("::notice::The base branch already holds"))
+        self.assertEqual((fake.calls, self.engine_folders), ([], []))
+
     def test_pull_request_target_is_refused_before_anything_runs(self):
         fake = self.fake()
 
@@ -995,6 +1101,19 @@ class MainTests(unittest.TestCase):
 
         self.assertNotIn("last run failed", fake.comments[0]["body"])
         self.assertIn("flowchart TD", fake.comments[0]["body"])
+
+
+class WorkflowAuditTests(unittest.TestCase):
+    def test_the_published_action_is_audited_on_every_pull_request(self):
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "pr.yml").read_text("utf-8"))
+
+        audited = [
+            step["with"]["path"]
+            for step in workflow["jobs"]["verify"]["steps"]
+            if "/actions/zizmor@" in step.get("uses", "")
+        ]
+
+        self.assertIn(ACTION_DIR.relative_to(ROOT).as_posix(), audited)
 
 
 class ActionFileTests(unittest.TestCase):

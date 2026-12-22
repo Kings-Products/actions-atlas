@@ -9,6 +9,7 @@ from actions_atlas._flowfiles import (
     WorkflowFile,
     clean_name,
     drop_unchanged,
+    file_name,
     read_side,
     within_limits,
     working_files,
@@ -135,13 +136,6 @@ class WithinLimitsTests(unittest.TestCase):
 
 
 class CleanNameTests(unittest.TestCase):
-    def test_a_name_gives_the_same_text_from_the_working_tree_and_from_git(self):
-        from_working_tree = clean_name(os.fsdecode(b"a\xffb.yml"))
-        from_git = clean_name(b"a\xffb.yml".decode("utf-8", errors="replace"))
-
-        self.assertEqual(from_working_tree, "a\ufffdb.yml")
-        self.assertEqual(from_working_tree, from_git)
-
     def test_a_surrogate_that_is_not_an_escaped_byte_is_still_printable(self):
         clean_name("a\ud800b.yml").encode("utf-8")
 
@@ -150,6 +144,24 @@ class CleanNameTests(unittest.TestCase):
 
     def test_a_plain_name_is_unchanged(self):
         self.assertEqual(clean_name("ci.yml"), "ci.yml")
+
+
+class FileNameTests(unittest.TestCase):
+    def test_a_name_gives_the_same_text_from_the_working_tree_and_from_git(self):
+        from_working_tree = file_name(os.fsencode(os.fsdecode(b"a\xffb.yml")))
+
+        self.assertEqual(from_working_tree, file_name(b"a\xffb.yml"))
+        self.assertEqual(from_working_tree, "a\\xffb.yml")
+
+    def test_names_that_differ_in_any_byte_stay_apart(self):
+        raw = [b"\xff.yml", b"\xfe.yml", b"\\xff.yml", "\ufffd.yml".encode()]
+
+        names = {file_name(name) for name in raw}
+
+        self.assertEqual(len(names), len(raw))
+
+    def test_a_utf8_name_is_unchanged(self):
+        self.assertEqual(file_name("caf\u00e9.yml".encode()), "caf\u00e9.yml")
 
 
 class DropUnchangedTests(unittest.TestCase):

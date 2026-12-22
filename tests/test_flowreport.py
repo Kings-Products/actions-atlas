@@ -25,6 +25,9 @@ class CodeSpanTests(unittest.TestCase):
     def test_line_breaks_collapse(self):
         self.assertEqual(code_span("a\nb"), "`a b`")
 
+    def test_a_direction_override_does_not_reach_the_comment(self):
+        self.assertEqual(code_span("a\u202egnp.yml"), "`a gnp.yml`")
+
     def test_empty_text_still_makes_a_span(self):
         self.assertEqual(code_span(""), "`-`")
 

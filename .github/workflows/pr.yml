@@ -54,6 +54,13 @@ jobs:
           # Only the repository's own workflows: the test fixtures are sample actions, some unsafe on purpose.
           path: .github
 
+      - name: Published action audit
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: Kings-Platform/KingsActions/actions/zizmor@v2
+        with:
+          min-severity: low
+          path: actions/flow-comment
+
   tests:
     name: Tests
     needs: verify
