@@ -2,16 +2,27 @@
 
 <p align="center"><img width="380" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/logo.svg" alt="Actions Atlas"/></p>
 
-![Language](https://img.shields.io/badge/language-Python-blue?logo=python)
+[![Version](https://img.shields.io/pypi/v/actions-atlas?label=version&color=orange)](https://pypi.org/project/actions-atlas/)
+![Python](https://img.shields.io/badge/python-3.11+-blue?logo=python)
+[![Documentation](https://img.shields.io/badge/GitHub_Pages-documentation-8250df?logo=githubpages&logoColor=white)](https://kings-products.github.io/actions-atlas/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE)
 
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
 workflows) and generates a static reference documentation site. It also draws what a pull request
 changes in the workflows.
 
-## Install
+See it live: [KingsActions](https://kings-platform.github.io/KingsActions/) and
+[Maria Cacau Actions](https://maria-cacau.github.io/Maria-Cacau-Actions/).
 
-Python 3.11 or newer.
+<p align="center"><img width="97%" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/assets/demo.gif" alt="Generated site in use: search, a workflow page, its usage and its graph of jobs"/></p>
+
+## Requirements
+
+| Tool | Version |
+|---|---|
+| Python | 3.11 or newer |
+
+## Install
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -31,33 +42,26 @@ actions-atlas inspect path/to/repo -o model.json
 actions-atlas flow path/to/repo --base origin/main
 ```
 
-## Workflow changes on pull requests
-
-The `flow-comment` action keeps a diagram of the changed workflows in one comment. It needs
-`pull-requests: write` and a checkout with `fetch-depth: 0`. Pin it by commit SHA or release tag.
-
-```yaml
-- uses: Kings-Products/actions-atlas/actions/flow-comment@<commit-sha-or-tag>
-```
+To get that drawing as a comment on every pull request, use the
+[flow-comment](https://kings-products.github.io/actions-atlas/actions/flow-comment/) action.
 
 ## Documentation
 
-| Page | Content |
-|---|---|
-| [Getting started](https://kings-products.github.io/actions-atlas/getting-started/) | Install, build, publish on GitHub Pages |
-| [Features](https://kings-products.github.io/actions-atlas/features/) | What is read, workflow groups, requirements, handoffs, styles |
-| [flow-comment](https://kings-products.github.io/actions-atlas/actions/flow-comment/) | Setup, inputs, security, limits |
-| [Command line](https://kings-products.github.io/actions-atlas/reference/cli/) | Commands, options, exit codes |
-| [Configuration](https://kings-products.github.io/actions-atlas/reference/configuration/) | `actions-atlas.yml` |
-| [JSON model](https://kings-products.github.io/actions-atlas/reference/model/) | Output of `inspect` |
+> [!IMPORTANT]
+> The [site](https://kings-products.github.io/actions-atlas/) has the complete documentation: getting started,
+> features, commands and configuration.
 
-Examples: [KingsActions](https://kings-platform.github.io/KingsActions/) and
-[Maria Cacau Actions](https://maria-cacau.github.io/Maria-Cacau-Actions/).
+## Author
 
-## Contributing
-
-See [CONTRIBUTING.md](https://github.com/Kings-Products/actions-atlas/blob/main/CONTRIBUTING.md).
-
-## License
-
-[Apache-2.0](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE). See [NOTICE](https://github.com/Kings-Products/actions-atlas/blob/main/NOTICE).
+<table>
+    <tr>
+        <td align="center">
+            <a href="https://github.com/Gui25Reis">
+                <img src="https://avatars1.githubusercontent.com/u/48360732" width="100px;" alt="Gui Reis's profile picture at GitHub"/><br>
+                <sub>
+                    <b>Gui Reis</b>
+                </sub>
+            </a>
+        </td>
+    </tr>
+</table>
