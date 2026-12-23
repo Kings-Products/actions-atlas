@@ -4,6 +4,7 @@
 
 [![Version](https://img.shields.io/pypi/v/actions-atlas?label=version&color=orange)](https://pypi.org/project/actions-atlas/)
 ![Python](https://img.shields.io/badge/python-3.11+-blue?logo=python)
+[![Documentation](https://img.shields.io/badge/documentation-site-8250df)](https://kings-products.github.io/actions-atlas/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE)
 
 A Python command line tool that reads a GitHub Actions repository (its `action.yml` files and reusable
@@ -13,11 +14,15 @@ changes in the workflows.
 See it live: [KingsActions](https://kings-platform.github.io/KingsActions/) and
 [Maria Cacau Actions](https://maria-cacau.github.io/Maria-Cacau-Actions/).
 
-<p align="center"><img width="97%" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/assets/catalog.png" alt="Generated site: catalog of actions and workflows with search"/></p>
+<p align="center"><img width="97%" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/assets/demo.gif" alt="Generated site in use: search, a workflow page, its usage and its graph of jobs"/></p>
+
+## Requirements
+
+| Tool | Version |
+|---|---|
+| Python | 3.11 or newer |
 
 ## Install
-
-Python 3.11 or newer.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -42,14 +47,9 @@ To get that drawing as a comment on every pull request, use the
 
 ## Documentation
 
-| Page | Content |
-|---|---|
-| [Getting started](https://kings-products.github.io/actions-atlas/getting-started/) | Install, build, publish on GitHub Pages |
-| [Features](https://kings-products.github.io/actions-atlas/features/) | What is read, workflow groups, requirements, handoffs, styles |
-| [Command line](https://kings-products.github.io/actions-atlas/reference/cli/) | Commands, options, exit codes |
-| [Configuration](https://kings-products.github.io/actions-atlas/reference/configuration/) | `actions-atlas.yml` |
-| [JSON model](https://kings-products.github.io/actions-atlas/reference/model/) | Output of `inspect` |
-| [Contributing](https://github.com/Kings-Products/actions-atlas/blob/main/CONTRIBUTING.md) | Setup, tests and pull requests |
+> [!IMPORTANT]
+> The [site](https://kings-products.github.io/actions-atlas/) has the complete documentation: getting started,
+> features, commands and configuration.
 
 ## Author
 
