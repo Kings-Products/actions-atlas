@@ -13,6 +13,8 @@ changes in the workflows.
 See it live: [KingsActions](https://kings-platform.github.io/KingsActions/) and
 [Maria Cacau Actions](https://maria-cacau.github.io/Maria-Cacau-Actions/).
 
+<p align="center"><img width="97%" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/assets/catalog.png" alt="Generated site: catalog of actions and workflows with search"/></p>
+
 ## Install
 
 Python 3.11 or newer.
