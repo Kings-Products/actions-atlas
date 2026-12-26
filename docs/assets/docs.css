@@ -32,6 +32,19 @@
   height: auto;
 }
 
+/* The line under each title that points an AI to the text of the page. */
+.md-typeset .atlas-ai {
+  margin-top: -1.2rem;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.64rem;
+}
+
+.md-content .md-typeset .atlas-ai a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .md-typeset h1:has(.atlas-logo) .headerlink {
   display: none;
 }

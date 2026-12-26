@@ -1,4 +1,4 @@
-# Theme of the documentation site. `python -m docs` adds `docs_dir`, `site_dir` and `nav`.
+# Theme of the documentation site. `python -m docs` adds `docs_dir`, `site_dir`, `nav` and `plugins`.
 site_name: Actions Atlas
 site_description: Reference documentation generated from a GitHub Actions repository.
 site_url: https://kings-products.github.io/actions-atlas/
@@ -6,6 +6,7 @@ repo_url: https://github.com/Kings-Products/actions-atlas
 repo_name: Kings-Products/actions-atlas
 
 theme:
+  custom_dir: theme
   language: en
   font: false
   logo: assets/favicon.svg
@@ -34,9 +35,6 @@ theme:
 
 extra_css:
   - assets/docs.css
-
-plugins:
-  - search
 
 markdown_extensions:
   - admonition

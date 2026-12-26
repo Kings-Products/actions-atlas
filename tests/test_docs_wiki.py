@@ -1,7 +1,16 @@
 import unittest
 
 from docs import DocsError
-from docs.wiki import LOGO_URL, Anchor, Page, convert, navigation, read_sidebar
+from docs.wiki import (
+    LOGO_URL,
+    Anchor,
+    Page,
+    convert,
+    describe,
+    llms_sections,
+    navigation,
+    read_sidebar,
+)
 
 from helpers import RepoCase
 
@@ -74,6 +83,49 @@ class SidebarTests(RepoCase):
 
         with self.assertRaisesRegex(DocsError, "two pages"):
             read_sidebar(wiki)
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_the_description_is_the_first_sentence_under_the_title_without_its_links(self):
+        text = "# Handoffs\n\nFiles of [a `b/<c>`](x.md), e.g. skills. More.\n\nOther.\n"
+
+        self.assertEqual(describe(text, HANDOFFS), "Files of a `b/<c>`, e.g. skills.")
+
+    def test_a_mark_before_a_lower_case_word_does_not_end_the_description(self):
+        text = "# Handoffs\n\nWork that moves, e.g. an artifact\nof a run. More.\n"
+
+        self.assertEqual(describe(text, HANDOFFS), "Work that moves, e.g. an artifact of a run.")
+
+    def test_a_page_with_no_paragraph_under_its_title_is_refused(self):
+        blocks = [
+            "| Key | What |\n|---|---|",
+            "## Rules",
+            "- one",
+            "* one",
+            "+ one",
+            "1. one",
+            "> quoted",
+            "```\ncode\n```",
+            "~~~\ncode\n~~~",
+            "![a picture](a.png)",
+            "<div>text</div>",
+            "",
+        ]
+        for block in blocks:
+            refusal = self.assertRaisesRegex(DocsError, "Handoffs.md has no paragraph")
+            with self.subTest(block=block), refusal:
+                describe(f"# Handoffs\n\n{block}\n", HANDOFFS)
+
+    def test_the_sections_of_llms_txt_are_those_of_the_sidebar(self):
+        sections = llms_sections([HOME, HANDOFFS], ["Start.", "Cases."])
+
+        self.assertEqual(
+            list(sections.items()),
+            [
+                ("Docs", [{"index.md": "Start."}]),
+                ("Features", [{"features/handoffs.md": "Cases."}]),
+            ],
+        )
 
 
 class ConvertTests(unittest.TestCase):

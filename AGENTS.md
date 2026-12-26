@@ -69,8 +69,15 @@ Test repositories live in `tests/fixtures/`; small cases are built in a temp fol
 | Module of `docs/` | Role |
 |---|---|
 | `__main__.py` | Gets the wiki (`DOCS_WIKI` or a clone), writes `build/pages` and `build/mkdocs.yml`, runs Zensical |
-| `wiki.py` | The sidebar and the conversion of wiki links |
-| `checks.py` | Built pages, anchors, links of the README to the site, CLI options and `flow-comment` inputs against the code |
+| `wiki.py` | The sidebar, the conversion of wiki links and the description of each page |
+| `checks.py` | Built pages, anchors, links of the README to the site, the pages of the text files, the pointers to them, CLI options and `flow-comment` inputs against the code |
+| `theme/main.html` | The line under each title that points an AI to the text of the page |
+
+The site is also published as text ([llms.txt](https://llmstxt.org)) by the `llmstxt` plugin of
+Zensical, which `python -m docs` configures from the sidebar: a Markdown copy of each page as
+`index.md` beside its HTML, `llms.txt`, `llms-full.txt` and the `describedby` and `alternate` links
+of each head. A page with no paragraph under its title fails the build: its first sentence describes
+the page in `llms.txt`.
 
 A change of behaviour updates its page in the wiki branch `pr-<number>` of the same PR. The artifact
 matching rules of the `Handoffs` page mirror the docstring of `_flow.py` and are not checked. The

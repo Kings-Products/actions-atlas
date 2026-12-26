@@ -51,6 +51,9 @@ To get that drawing as a comment on every pull request, use the
 > The [site](https://kings-products.github.io/actions-atlas/) has the complete documentation: getting started,
 > features, commands and configuration.
 
+To have an AI set the tool up, give it
+[the documentation in one file](https://kings-products.github.io/actions-atlas/llms-full.txt).
+
 ## Author
 
 <table>
