@@ -184,6 +184,29 @@ class ExcludeTests(unittest.TestCase):
                 self.exclude(f"exclude: [{entry}]\n")
 
 
+class LlmsSwitchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "c.yml"
+
+    def llms(self, text: str) -> bool:
+        self.path.write_text(text, encoding="utf-8")
+        return load_config(self.path).llms
+
+    def test_it_is_on_without_the_key(self):
+        self.assertTrue(self.llms("handoffs: []\n"))
+        self.assertTrue(load_config(None).llms)
+
+    def test_false_turns_it_off(self):
+        self.assertFalse(self.llms("llms: false\n"))
+
+    def test_a_value_that_is_not_a_boolean_raises_a_config_error(self):
+        for value in ("off", "0", "null"):
+            with self.subTest(value), self.assertRaisesRegex(ConfigError, "llms must be true"):
+                self.llms(f"llms: {value}\n")
+
+
 def local(source: str) -> Action:
     return Action(None, None, {}, {}, {}, ActionType.COMPOSITE, "composite", source)
 

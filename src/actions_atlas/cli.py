@@ -14,9 +14,9 @@ from ._flowdiff import ChangeState, diff_sides
 from ._flowfiles import drop_unchanged, read_side, working_files
 from ._flowreport import render_comment
 from ._gitsnapshot import RefError, base_files
-from ._rules import ConfigError
+from ._rules import Config, ConfigError, find_config, load_config
 from .model import Model
-from .reader import read_repository
+from .reader import read_with_config
 from .render import OptionsError, SiteOptions, Style, build_site, load_coverage
 
 USAGE_EXIT_CODE = 2
@@ -125,13 +125,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     return _build(args)
 
 
-def _read_model(repo: Path, repository: str | None, config: Path | None) -> Model | None:
-    """Read `repo`, or report why it cannot be read on stderr and return `None`."""
+def _read_model(
+    repo: Path, repository: str | None, config: Path | None
+) -> tuple[Model, Config] | None:
+    """Read `repo` and its config, or report why that fails on stderr and return `None`."""
     if not repo.is_dir():
         print(f"actions-atlas: {repo} is not a folder", file=sys.stderr)
         return None
     try:
-        return read_repository(repo, repository, config)
+        settings = load_config(config or find_config(repo.resolve()))
+        return read_with_config(repo, settings, repository), settings
     except ConfigError as error:
         print(f"actions-atlas: {error}", file=sys.stderr)
         return None
@@ -139,9 +142,10 @@ def _read_model(repo: Path, repository: str | None, config: Path | None) -> Mode
 
 def _build(args: argparse.Namespace) -> int:
     """Read the repository and write its site."""
-    model = _read_model(args.repo, args.repository, args.config)
-    if model is None:
+    read = _read_model(args.repo, args.repository, args.config)
+    if read is None:
         return USAGE_EXIT_CODE
+    model, settings = read
     _report_skipped(model)
     try:
         coverage = load_coverage(args.coverage) if args.coverage else None
@@ -155,6 +159,7 @@ def _build(args: argparse.Namespace) -> int:
             style=args.style,
             embed=args.embed,
             base_url=args.base_url,
+            llms=settings.llms,
         )
         build_site(
             model,
@@ -223,9 +228,10 @@ def _write_text(text: str, output: Path | None) -> int:
 
 def _inspect(repo: Path, output: Path | None, repository: str | None, config: Path | None) -> int:
     """Print or save the JSON model of `repo`."""
-    model = _read_model(repo, repository, config)
-    if model is None:
+    read = _read_model(repo, repository, config)
+    if read is None:
         return USAGE_EXIT_CODE
+    model, _ = read
     text = json.dumps(model.to_dict(), indent=1, ensure_ascii=False, allow_nan=False) + "\n"
     return _write_text(text, output)
 

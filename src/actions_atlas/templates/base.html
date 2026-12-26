@@ -6,6 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ shell.title }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ shell.icon }}">
+  {% if shell.llms %}
+  <link rel="describedby" href="{{ shell.llms.index }}">
+  <link rel="alternate" type="text/markdown" href="{{ shell.llms.page }}">
+  {% endif %}
   {% for href in shell.stylesheets %}
   <link rel="stylesheet" href="{{ href }}">
   {% endfor %}

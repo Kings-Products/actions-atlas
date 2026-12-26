@@ -38,6 +38,7 @@ class SiteOptions:
         site_name: Name shown in the sidebar and the catalog; derived from the repository when None.
         tags: Tags of the repository; a `vN` ref is written only when the tag `vN` is among them.
         source_links: Link to the source files on GitHub; off when the remote is on another host.
+        llms: Also publish every page as Markdown, with `llms.txt` and `llms-full.txt`.
     """
 
     ref: str | None = None
@@ -49,6 +50,7 @@ class SiteOptions:
     site_name: str | None = None
     tags: frozenset[str] = frozenset()
     source_links: bool = True
+    llms: bool = True
 
 
 def resolve_ref(model: Model, options: SiteOptions) -> str:

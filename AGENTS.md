@@ -10,7 +10,7 @@ prints the JSON model, `build` renders the site.
 |---|---|
 | `__init__.py` | The public API (`__all__`): `read_repository`, the model types and enums, `ConfigError` |
 | `cli.py` | Argument parsing, the `inspect` command's JSON serialisation and its output (file or stdout) |
-| `reader.py` | `read_repository`: runs the steps below and returns a `Model` |
+| `reader.py` | `read_repository`: runs the steps below and returns a `Model`; `read_with_config` for the CLI, which loads the config once |
 | `model.py` | Dataclasses and `StrEnum`s behind the JSON (`RefKind` included); `YamlMapping` marks raw YAML kept as written |
 | `_discovery.py` | Finds and parses action and workflow files; `skipped` reasons; runner `os` |
 | `_yaml.py` | YAML 1.2 loading (`ParseError`) and conversion to JSON-safe values |
@@ -37,6 +37,8 @@ prints the JSON model, `build` renders the site.
 | `render/_action.py`, `_workflow.py`, `_catalog.py`, `_sidebar.py` | One builder per page type, returning the typed views |
 | `render/_params.py` (inputs, outputs, secrets and requirements rows), `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
 | `render/_views.py` | The dataclasses handed to the templates |
+| `render/_llms.py` | `write_llms`: `llms.txt`, `llms-full.txt` and a Markdown copy of each page, written from the same views as the HTML |
+| `render/_markdown.py` | Escaping, code spans and fences, and the Markdown forms of `Prose` and `PageLinks` |
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
 | `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style; the Jinja environment |
 | `../actions/flow-comment/` | Composite action `flow-comment`: `action.yml` sets up Python and runs `flow_comment.py` with `python -I` (standard library only), which resolves the base from the pull request's merge commit, installs the engine from the action's checkout in a temporary folder, runs `flow` and keeps one comment per pull request (no token and no workspace folder for any child process); tested in `tests/test_flow_comment.py` with a fake API and real git repositories |

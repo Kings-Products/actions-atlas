@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from markupsafe import Markup, escape
+from markupsafe import Markup
 
 from ..model import Handoff, HandoffKind, Handoffs, RunnerOs
 from ._context import SiteContext, UsesKind
@@ -154,12 +154,10 @@ def via_html(ctx: SiteContext, links: PageLinks, via: str) -> Markup:
     if via.startswith("workflow "):
         name = via.split(" ", 1)[1]
         if ctx.pages.has_workflow(name):
-            return Markup('workflow <a class="id" href="{}">{}</a>').format(
-                links.workflow(name), name
-            )
+            return Markup("workflow {}").format(ctx.prose.link(name, links.workflow(name)))
     elif ctx.pages.has_action(via):
-        return Markup('action <a class="id" href="{}">{}</a>').format(links.action(via), via)
-    return escape(via)
+        return Markup("action {}").format(ctx.prose.link(via, links.action(via)))
+    return ctx.prose.text(via)
 
 
 def _marks(ctx: SiteContext, job: dict[str, Any]) -> tuple[JobMark, ...]:

@@ -21,6 +21,11 @@
     <header>
       <p class="eyebrow">{{ header.eyebrow }}</p>
       <h1 class="title{{ ' is-dep' if header.deprecated else '' }}">{% if header.prefix %}<span class="prefix">{{ header.prefix }}</span>{% endif %}<span class="name">{{ header.title }}</span></h1>
+      {% if shell.llms and not shell.embed %}
+      <div class="abstract">
+        <p class="section-note">Reading with an AI? <a href="{{ shell.llms.page }}">This page as Markdown</a> · <a href="{{ shell.llms.full }}">All pages in one file</a></p>
+      </div>
+      {% endif %}
       {% if header.abstract %}
       <div class="abstract">{{ header.abstract }}</div>
       {% endif %}

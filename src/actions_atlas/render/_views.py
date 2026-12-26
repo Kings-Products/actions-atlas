@@ -135,6 +135,8 @@ class CodeBlock:
     id: str
     title: str
     html: Markup
+    text: str
+    """The snippet as plain text, folded lines included."""
     hidden_count: int = 0
 
 
@@ -605,6 +607,15 @@ class JobsBody:
     jobs: tuple[JobInfo, ...]
 
 
+@dataclass(frozen=True)
+class LlmsLinks:
+    """Links of a page to the Markdown files of the site."""
+
+    index: str
+    full: str
+    page: str
+
+
 @dataclass
 class PageShell:
     """Everything around the body of a page, shared by all page types."""
@@ -615,3 +626,4 @@ class PageShell:
     icon: str = ""
     sidebar: Sidebar | None = None
     embed: bool = False
+    llms: LlmsLinks | None = None

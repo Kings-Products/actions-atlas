@@ -113,6 +113,7 @@ def code_block(block_id: str, title: str, head: Sequence[str], *groups: LineGrou
         id=block_id,
         title=title,
         html=Markup("").join(parts),
+        text="\n".join(line for lines, _ in chunks for line in lines),
         hidden_count=optional_count if collapse else 0,
     )
 

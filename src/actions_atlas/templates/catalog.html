@@ -19,6 +19,11 @@
 <div class="catalog" data-catalog>
   <p class="eyebrow">Catalog</p>
   <h1 class="title">{{ page.title }}</h1>
+  {% if shell.llms and not shell.embed %}
+  <div class="abstract">
+    <p class="section-note">Reading with an AI? <a href="{{ shell.llms.page }}">This page as Markdown</a> · <a href="{{ shell.llms.full }}">All pages in one file</a></p>
+  </div>
+  {% endif %}
   {% if page.summary %}
   <p class="abstract">{{ page.summary }}</p>
   {% endif %}

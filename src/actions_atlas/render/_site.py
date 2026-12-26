@@ -1,4 +1,4 @@
-"""Writes the whole site: catalog, one page per action and one per workflow, and the assets."""
+"""Writes the whole site: the HTML pages, the assets and the Markdown files for AI readers."""
 
 from __future__ import annotations
 
@@ -14,12 +14,13 @@ from ._assets import FAVICON, SITE_JS, resolve_style, write_assets
 from ._catalog import build_catalog
 from ._context import SiteContext
 from ._environment import create_environment
-from ._links import INDEX_PATH, PageLinks
+from ._links import INDEX_PATH, PageLinks, markdown_path
+from ._llms import FULL_PATH, INDEX_TEXT_PATH, write_llms
 from ._names import ROOT_ACTION_KEY
 from ._options import SiteOptions
 from ._output import prepare_output, publish
 from ._sidebar import build_sidebar
-from ._views import CatalogPage, DocPage, PageShell
+from ._views import CatalogPage, DocPage, LlmsLinks, PageShell
 from ._workflow import build_workflow_page
 
 
@@ -52,6 +53,13 @@ class _SiteWriter:
         """
         ctx = self._ctx
         links = ctx.links(path)
+        llms = None
+        if ctx.options.llms:
+            llms = LlmsLinks(
+                index=links.to(INDEX_TEXT_PATH),
+                full=links.to(FULL_PATH),
+                page=links.to(markdown_path(path)),
+            )
         shell = PageShell(
             title=f"{title} — {ctx.site_name}",
             stylesheets=[links.asset(name) for name in self._stylesheets],
@@ -59,6 +67,7 @@ class _SiteWriter:
             icon=links.asset(FAVICON),
             sidebar=None if ctx.options.embed else build_sidebar(ctx, links, current),
             embed=ctx.options.embed,
+            llms=llms,
         )
         html = self._env.get_template(template).render(shell=shell, page=build_page(links))
         target = self._output / path
@@ -91,7 +100,7 @@ def build_site(
         read_files: Other files the build read (rules, coverage); the output may not contain them.
 
     Returns:
-        The page paths written, relative to `output`, in the order they were rendered.
+        The HTML page paths written, relative to `output`, in the order they were rendered.
 
     Raises:
         OptionsError: The style option names nothing usable, or `output` cannot receive a site.
@@ -142,4 +151,6 @@ def _render(ctx: SiteContext, staged: Path, custom_style: Path | None) -> list[s
             lambda links, key=key: build_workflow_page(ctx, links, key),
             ("workflow", key),
         )
+    if ctx.options.llms:
+        write_llms(ctx, staged)
     return writer.written

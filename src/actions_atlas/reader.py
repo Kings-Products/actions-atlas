@@ -7,7 +7,7 @@ from ._discovery import discover
 from ._handoffs import Engine, ScanError
 from ._references import Resolver, build_used_by
 from ._requirements import find_requirements
-from ._rules import Rule, bind_actions, find_config, load_config
+from ._rules import Config, Rule, bind_actions, find_config, load_config
 from .model import Action, Model, Skipped, SkippedKind, Workflow
 
 
@@ -28,7 +28,15 @@ def read_repository(root: Path, repository: str | None = None, config: Path | No
             is ambiguous.
     """
     root = root.resolve()
-    settings = load_config(config or find_config(root))
+    return read_with_config(root, load_config(config or find_config(root)), repository)
+
+
+def read_with_config(root: Path, settings: Config, repository: str | None = None) -> Model:
+    """`read_repository` for a caller that already loaded the config file and needs it too.
+
+    A config given as a pipe can be read only once.
+    """
+    root = root.resolve()
     found = discover(root, settings.exclude)
     repository = repository or _gitinfo.repository_name(root)
     rules = bind_actions(

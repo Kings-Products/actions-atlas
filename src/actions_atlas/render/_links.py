@@ -21,12 +21,15 @@ class PageIndex:
     Every key keeps the path `<folder>/<key>.html` unless that file would be written twice: two
     keys that differ only by case or Unicode normalisation (one file on a case-insensitive file
     system), or a key whose path is also a folder of another page. The key that sorts later
-    then gets a flat path with a numeric suffix. The root action is always placed last.
+    then gets a flat path with a numeric suffix. The root action is always placed last. With
+    `markdown`, the Markdown copy beside each page has to be free too.
     """
 
-    def __init__(self, action_keys: Iterable[str], workflow_keys: Iterable[str]) -> None:
-        self._actions = _assign_paths("actions", action_keys, root=ROOT_ACTION_KEY)
-        self._workflows = _assign_paths("workflows", workflow_keys, root=None)
+    def __init__(
+        self, action_keys: Iterable[str], workflow_keys: Iterable[str], markdown: bool = False
+    ) -> None:
+        self._actions = _assign_paths("actions", action_keys, ROOT_ACTION_KEY, markdown)
+        self._workflows = _assign_paths("workflows", workflow_keys, None, markdown)
 
     def action(self, key: str) -> str:
         """Path of the page of an action."""
@@ -45,22 +48,34 @@ class PageIndex:
         return key in self._workflows
 
 
-def _assign_paths(folder: str, keys: Iterable[str], root: str | None) -> dict[str, str]:
+def markdown_path(path: str) -> str:
+    """Path of the Markdown copy of a page; any other path is returned as it is."""
+    stem, extension = posixpath.splitext(path)
+    return f"{stem}.md" if extension == ".html" else path
+
+
+def _assign_paths(
+    folder: str, keys: Iterable[str], root: str | None, markdown: bool
+) -> dict[str, str]:
     """Give every key a distinct page path, keeping `<folder>/<key>.html` when it is free."""
     ordered = sorted(keys, key=lambda key: (key == root, key))
     taken = _TakenPaths()
+
+    def claim(path: str) -> bool:
+        return taken.claim(path, *([markdown_path(path)] if markdown else []))
+
     paths: dict[str, str] = {}
     pending = []
     for key in ordered:
         stem = _ROOT_ACTION_PAGE if key == root else key
-        if taken.claim(f"{folder}/{stem}.html"):
+        if claim(f"{folder}/{stem}.html"):
             paths[key] = f"{folder}/{stem}.html"
         else:
             pending.append((key, stem))
     for key, stem in pending:
         stem = stem.replace("/", "_")
         number = 2
-        while not taken.claim(f"{folder}/{stem}-{number}.html"):
+        while not claim(f"{folder}/{stem}-{number}.html"):
             number += 1
         paths[key] = f"{folder}/{stem}-{number}.html"
     return paths
@@ -73,13 +88,15 @@ class _TakenPaths:
         self._files: set[str] = set()
         self._folders: set[str] = set()
 
-    def claim(self, path: str) -> bool:
-        """Take `path` unless it equals a taken file or is a folder of one, or the reverse."""
-        folded = unicodedata.normalize("NFC", path).casefold()
-        parents = set(_parents(folded))
-        if folded in self._files or folded in self._folders or parents & self._files:
+    def claim(self, *paths: str) -> bool:
+        """Take the paths unless one equals a taken file or is a folder of one, or the reverse."""
+        folded = [unicodedata.normalize("NFC", path).casefold() for path in paths]
+        parents = {parent for path in folded for parent in _parents(path)}
+        if any(path in self._files or path in self._folders for path in folded):
             return False
-        self._files.add(folded)
+        if parents & self._files:
+            return False
+        self._files.update(folded)
         self._folders |= parents
         return True
 
