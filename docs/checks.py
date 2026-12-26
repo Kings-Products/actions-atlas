@@ -3,6 +3,7 @@
 import argparse
 import re
 from pathlib import Path
+from urllib.parse import urljoin
 
 from actions_atlas.cli import build_parser
 
@@ -78,6 +79,14 @@ def check_anchors(anchors: list[Anchor], sources: Path, site: Path) -> None:
         raise DocsError(f"broken anchors: {', '.join(broken)}")
 
 
+def _reaches(site: Path, path: str, anchor: str | None) -> bool:
+    """Whether `path` of the site is a page or a file that it has, with the heading `anchor`."""
+    target = site / path
+    if not target.is_file():
+        target /= "index.html"
+    return target.is_file() and (not anchor or f'id="{anchor}"' in _read(target))
+
+
 def check_site_links(files: list[Path], site_url: str, site: Path) -> None:
     """Checks that every link of the repository's files to the site reaches a page and a heading.
 
@@ -88,11 +97,66 @@ def check_site_links(files: list[Path], site_url: str, site: Path) -> None:
     broken = []
     for file in files:
         for match in link.finditer(prose(file.read_text(encoding="utf-8"))):
-            html = _read(site / match[1] / "index.html")
-            if not html or (match[2] and f'id="{match[2]}"' not in html):
+            if not _reaches(site, match[1], match[2]):
                 broken.append(f"{file.name}: {match[0]}")
     if broken:
         raise DocsError(f"links to the site that lead nowhere: {', '.join(broken)}")
+
+
+def check_text_copies(site: Path, site_url: str, pages: list[Page]) -> None:
+    """Checks that the Markdown copies, `llms.txt` and `llms-full.txt` hold every page.
+
+    Raises:
+        DocsError: If a page is missing from one of them.
+    """
+    index, full = _read(site / "llms.txt"), _read(site / "llms-full.txt")
+    broken = []
+    for page in pages:
+        file = built_file(site, page.path).with_suffix(".md")
+        copy, path = _read(file).strip(), file.relative_to(site).as_posix()
+        if not copy:
+            broken.append(f"{path} is missing")
+        if f"(<{site_url}{path}>)" not in index:
+            broken.append(f"llms.txt misses {page.name}")
+        if not copy or copy not in full:
+            broken.append(f"llms-full.txt misses {page.name}")
+    if broken:
+        raise DocsError(f"pages missing from the text files: {', '.join(broken)}")
+
+
+def check_text_pointers(site: Path, site_url: str, pages: list[Page]) -> None:
+    """Checks that every page tells an AI where its text is, under the title and in its head.
+
+    Raises:
+        DocsError: If a page lacks the line or one of the two links, or one points elsewhere.
+    """
+    broken = []
+    for page in pages:
+        file = built_file(site, page.path)
+        copy = file.with_suffix(".md").relative_to(site).as_posix()
+        address = site_url + copy.removesuffix("index.md")
+        html = _read(file)
+        head, _, body = html.partition("</head>")
+        line = re.search(r'</h1><p class="atlas-ai">(.*?)</p>', body, re.S)
+        found = {
+            "line under the title": re.findall(r'href="([^"]*)"', line[1]) if line else [],
+            "describedby link": re.findall(r'<link rel="describedby" href="([^"]*)">', head),
+            "alternate link": re.findall(
+                r'<link rel="alternate" type="text/markdown" href="([^"]*)">', head
+            ),
+        }
+        expected = {
+            "line under the title": [site_url + copy, site_url + "llms-full.txt"],
+            "describedby link": [site_url + "llms.txt"],
+            "alternate link": [site_url + copy],
+        }
+        broken += [
+            f"{page.name}: {what}"
+            for what, links in found.items()
+            if [urljoin(address, link) for link in links] != expected[what]
+        ]
+    if broken:
+        raise DocsError(f"pages without their pointers to the text: {', '.join(broken)}")
 
 
 def _section(markdown: str, heading: str, page: str) -> str:

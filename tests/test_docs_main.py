@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import unittest
 from unittest import mock
@@ -15,7 +16,7 @@ class PrepareTests(RepoCase):
         self.write(
             {
                 "wiki/_Sidebar.md": "- [[Home|Overview]]\n**Reference**\n- [[Command line|CLI]]\n",
-                "wiki/Overview.md": "[cli](CLI)\n",
+                "wiki/Overview.md": "Read [cli](CLI). More.\n",
                 "wiki/CLI.md": "# Command line\n\nThe options.\n",
             }
         )
@@ -24,9 +25,19 @@ class PrepareTests(RepoCase):
 
         index = (self.root / "pages" / "index.md").read_text(encoding="utf-8")
         config = (self.root / "mkdocs.yml").read_text(encoding="utf-8")
-        self.assertEqual(index, "[cli](reference/cli.md)\n")
+        self.assertEqual(index, "Read [cli](reference/cli.md). More.\n")
         self.assertIn('nav: [{"Home": "index.md"}, {"Reference": [{"Command line"', config)
         self.assertTrue((self.root / "pages" / "assets" / "docs.css").is_file())
+        self.assertIn("custom_dir: theme\n", config)
+        plugins = json.loads(config.split("\nplugins: ")[1])
+        llmstxt = plugins[1]["llmstxt"]
+        self.assertEqual(llmstxt["full_output"], "llms-full.txt")
+        self.assertEqual(llmstxt["sections"]["Docs"], [{"index.md": "Read cli."}])
+        self.assertIn(
+            "/llms-full.txt), [GitHub repository](https://github.com/",
+            llmstxt["markdown_description"],
+        )
+        self.assertTrue((self.root / "theme" / "main.html").is_file())
 
     def test_a_page_without_text_is_refused(self):
         self.write({"wiki/_Sidebar.md": "- [[Home|Overview]]\n", "wiki/Overview.md": "# Home\n"})
@@ -36,6 +47,33 @@ class PrepareTests(RepoCase):
 
 
 class MainTests(RepoCase):
+    def test_every_build_checks_the_text_files_and_the_pointers_to_them(self):
+        self.write(
+            {
+                "wiki/_Sidebar.md": "- [[CLI]]\n- [[flow-comment]]\n",
+                "wiki/CLI.md": "# Command line\n\nThe options.\n",
+                "wiki/flow-comment.md": "# flow-comment\n\nThe inputs.\n",
+            }
+        )
+        build = self.root / "build"
+
+        with (
+            mock.patch.dict(os.environ, {"DOCS_WIKI": str(self.root / "wiki")}),
+            mock.patch("docs.__main__._BUILD", build),
+            mock.patch("docs.__main__._build_site"),
+            mock.patch("docs.__main__.checks.check_command_options"),
+            mock.patch("docs.__main__.checks.check_action_inputs"),
+            mock.patch("docs.__main__.checks.check_site_links"),
+            mock.patch("docs.__main__.checks.check_text_copies") as check,
+            mock.patch("docs.__main__.checks.check_text_pointers") as pointers,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = main()
+
+        self.assertEqual(code, 0)
+        check.assert_called_once()
+        pointers.assert_called_once()
+
     def test_a_problem_of_the_wiki_fails_with_its_reason(self):
         errors = io.StringIO()
 

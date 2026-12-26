@@ -21,6 +21,10 @@ _TOKEN = re.compile(
 )
 
 
+# A mark followed by a lower case word belongs to an abbreviation.
+_SENTENCE_END = re.compile(r"[.!?](?= [^a-z]|$)")
+
+
 @dataclass(frozen=True)
 class Page:
     """A wiki page listed in the sidebar.
@@ -116,6 +120,28 @@ def navigation(pages: list[Page]) -> list[dict]:
             entries.append({page.section: sections[page.section]})
         sections[page.section].append({page.title: page.path})
     return entries
+
+
+def describe(markdown: str, page: Page) -> str:
+    """The first sentence of the paragraph under the title of a page, without its links.
+
+    Raises:
+        DocsError: If the page has no paragraph under its title.
+    """
+    lead = re.sub(r"\A# .*", "", markdown).strip().split("\n\n", 1)[0]
+    if not lead or re.match(r"#|\||```|~~~|>|!|<|[-*+] |\d+\. ", lead):
+        raise DocsError(f"{page.name}.md has no paragraph under its title, to describe it")
+    text = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", lead).split())
+    end = _SENTENCE_END.search(text)
+    return text[: end.end()] if end else text
+
+
+def llms_sections(pages: list[Page], descriptions: list[str]) -> dict[str, list]:
+    """The `sections` of `llms.txt`: those of the sidebar, the pages above them under "Docs"."""
+    sections: dict[str, list] = {}
+    for page, description in zip(pages, descriptions, strict=True):
+        sections.setdefault(page.section or "Docs", []).append({page.path: description})
+    return sections
 
 
 def convert(text: str, page: Page, pages: list[Page]) -> tuple[str, list[Anchor]]:
