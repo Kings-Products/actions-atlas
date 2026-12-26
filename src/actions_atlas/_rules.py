@@ -1,4 +1,4 @@
-"""The `actions-atlas.yml` config: the rule table and the folders left out of the scan.
+"""The `actions-atlas.yml` config: the rule table, the folders left out of the scan and `llms`.
 
 A rule tells which steps move files in or out of a workflow run. It matches a step by the action it
 uses (`uses` for an external action, `action` for a local one) or by a substring of its `run`
@@ -16,7 +16,7 @@ from .model import Action, HandoffKind, Role
 
 CONFIG_NAMES = ("actions-atlas.yml", ".actions-atlas.yml")
 
-_TOP_LEVEL_KEYS = frozenset({"handoffs", "exclude"})
+_TOP_LEVEL_KEYS = frozenset({"handoffs", "exclude", "llms"})
 _FIELDS = frozenset({"uses", "action", "run", "input", "role", "kind", "name"})
 _MATCHERS = ("uses", "action", "run")
 
@@ -50,6 +50,8 @@ class Config:
     """The built-in rules followed by the declared ones."""
     exclude: tuple[str, ...] = EXCLUDED_DIRS
     """Folder names or repository-relative paths left out of the scan; `exclude:` replaces them."""
+    llms: bool = True
+    """Whether the site is also published as Markdown, for AI readers."""
 
 
 DEFAULT_RULES: tuple[Rule, ...] = (
@@ -108,9 +110,11 @@ def load_config(path: Path | None) -> Config:
     if not isinstance(declared, list):
         raise ConfigError(f"{path}: handoffs must be a list")
     rules = DEFAULT_RULES + tuple(_parse_rule(i, raw) for i, raw in enumerate(declared))
-    if "exclude" not in data:
-        return Config(rules)
-    return Config(rules, _parse_exclude(path, data["exclude"]))
+    llms = data.get("llms", True)
+    if not isinstance(llms, bool):
+        raise ConfigError(f"{path}: llms must be true or false")
+    exclude = _parse_exclude(path, data["exclude"]) if "exclude" in data else EXCLUDED_DIRS
+    return Config(rules, exclude, llms)
 
 
 def bind_actions(

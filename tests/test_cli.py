@@ -46,6 +46,57 @@ def git(repo: Path, *args: str) -> None:
     )
 
 
+class LlmsSwitchTests(unittest.TestCase):
+    def build(self, config: str) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo, site = Path(tmp.name) / "repo", Path(tmp.name) / "site"
+        shutil.copytree(FULL, repo)
+        (repo / "actions-atlas.yml").write_text(config, encoding="utf-8")
+        code, _, err = run("build", str(repo), "-o", str(site))
+        self.assertEqual(code, 0, err)
+        return site
+
+    def test_a_build_publishes_the_text_files(self):
+        site = self.build("")
+
+        self.assertTrue((site / "llms.txt").is_file())
+
+    def build_with(self, config: str) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name) / "site"
+        code, _, err = run("build", str(FULL), "-o", str(site), "--config", config)
+        self.assertEqual(code, 0, err)
+        return site
+
+    def test_a_config_file_given_by_option_turns_the_text_files_off(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config = Path(tmp.name) / "c.yml"
+        config.write_text("llms: false\n", encoding="utf-8")
+
+        site = self.build_with(str(config))
+
+        self.assertFalse((site / "llms.txt").exists())
+
+    @unittest.skipUnless(Path("/dev/fd").is_dir(), "the system has no /dev/fd")
+    def test_a_config_that_can_be_read_only_once_is_honoured(self):
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, reader)
+        os.write(writer, b"llms: false\n")
+        os.close(writer)
+
+        site = self.build_with(f"/dev/fd/{reader}")
+
+        self.assertFalse((site / "llms.txt").exists())
+
+    def test_the_config_file_turns_the_text_files_off(self):
+        site = self.build("llms: false\n")
+
+        self.assertFalse((site / "llms.txt").exists())
+
+
 class FlowTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

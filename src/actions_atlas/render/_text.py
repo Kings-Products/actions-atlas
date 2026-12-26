@@ -99,10 +99,21 @@ class Prose:
             Markup("<p>{}</p>").format(self._render(p, links, plain)) for p in paragraphs if p
         )
 
+    def text(self, value: str) -> Markup:
+        """Repository text with no links."""
+        return escape(value)
+
+    def link(self, name: str, href: str) -> Markup:
+        """A link to another page, by name."""
+        return Markup('<a class="id" href="{}">{}</a>').format(href, name)
+
+    def _split_code(self, text: str) -> list[str]:
+        """Split text so that the odd items are what its backtick spans hold."""
+        return _CODE_SPAN.split(text)
+
     def _render(self, text: str, links: PageLinks, plain: Collection[str]) -> Markup:
-        parts = _CODE_SPAN.split(text)
         out = []
-        for index, part in enumerate(parts):
+        for index, part in enumerate(self._split_code(text)):
             if index % 2:
                 out.append(self._link(part, links, plain) or Markup("<code>{}</code>").format(part))
             else:
@@ -126,4 +137,4 @@ class Prose:
             href = links.workflow(name)
         else:
             return None
-        return Markup('<a class="id" href="{}">{}</a>').format(href, name)
+        return self.link(name, href)

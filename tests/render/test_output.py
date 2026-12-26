@@ -487,7 +487,10 @@ class OutputFolderTests(SiteCase):
         listing = self.names(self.out / "actions")
         self.assertIn("git", listing)
         self.assertNotIn("Git", listing)
-        self.assertEqual(self.names(self.out / "actions" / "git"), ["tag.html", "untag.html"])
+        self.assertEqual(
+            self.names(self.out / "actions" / "git"),
+            ["tag.html", "tag.md", "untag.html", "untag.md"],
+        )
 
     def test_the_final_manifest_equals_the_files_on_disk_after_a_page_is_dropped(self):
         self.render()

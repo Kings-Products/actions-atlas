@@ -79,7 +79,7 @@ class SiteContext:
             options: Build options.
             folder_name: Name of the repository folder, used when the repository name is unknown.
         """
-        pages = PageIndex(model.actions, model.workflows)
+        pages = PageIndex(model.actions, model.workflows, options.llms)
         folders, top_level = group_actions(list(model.actions))
         repo_dirs = {posixpath.dirname(a.source): key for key, a in model.actions.items()}
         return cls(

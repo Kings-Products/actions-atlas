@@ -4,6 +4,12 @@ from actions_atlas.render._links import PageIndex, PageLinks
 
 
 class PageIndexTests(unittest.TestCase):
+    def test_a_page_never_takes_the_folder_of_a_markdown_copy(self):
+        pages = PageIndex(["a", "a.md/b"], [], markdown=True)
+
+        files = [pages.action("a"), pages.action("a.md/b")]
+        self.assertNotIn("actions/a.md/b.html", files)
+
     def test_actions_and_workflows_get_pages_in_their_own_folders(self):
         pages = PageIndex(["build", "git/tag"], ["ci"])
 
