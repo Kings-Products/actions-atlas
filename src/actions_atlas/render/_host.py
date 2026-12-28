@@ -34,8 +34,8 @@ _URL_ATTRIBUTES = frozenset(
 _SRCSET_ATTRIBUTES = frozenset({"srcset", "imagesrcset", "data-srcset"})
 _IMAGE_METADATA = frozenset({"og:image", "twitter:image"})
 _ATTRIBUTE = re.compile(r"""([^\s/>"'=]+)(?:(\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+))?""")
-# A quoted address may hold spaces; `@import url(...)` is left to the `url(` branch.
 _CSS_GUARDS = re.compile(r"\A\s*<!--|-->\s*\Z")
+# A quoted address may hold spaces; `@import url(...)` is left to the `url(` branch.
 _CSS_URL = re.compile(
     r"""(url\(\s*|@import\s+(?!url\())(?:(["'])((?:\\.|(?!\2)[^\\\n])*)\2|([^"')\s;]+))""", re.I
 )
