@@ -1,0 +1,9 @@
+/* Inside an existing site: first take back everything the host's sheets say about the elements of
+   the container. The host's sheets are loaded in a cascade layer, so any rule here beats them;
+   the rules of the reference that follow are more specific or later than these. */
+.actions-atlas,
+.actions-atlas :where(:not(svg, svg *)),
+.actions-atlas :where(*)::before,
+.actions-atlas :where(*)::after { all: revert; }
+/* No `all` for SVG: it would also take back the width and height written as attributes. */
+.actions-atlas :where(svg) { max-width: none; max-height: none; margin: 0; padding: 0; border: 0; box-shadow: none; vertical-align: baseline; }

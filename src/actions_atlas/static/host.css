@@ -1,0 +1,30 @@
+/* Inside an existing site: the page around provides the background, the padding and the menu. */
+.actions-atlas {
+  display: block;
+  background: var(--aa-surface, transparent);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: normal;
+}
+.actions-atlas .site { background: transparent; }
+.actions-atlas .main { padding: 0; }
+.actions-atlas .site pre code { display: block; margin: 0; padding: 0; border: 0; background: none; font: inherit; }
+/* "/" reaches the search only from inside the container: the host may own the key elsewhere. */
+.actions-atlas .kbd { display: none; }
+/* Hosts that add their own copy button to every code block: the block already has one. */
+.actions-atlas .code pre > nav { display: none; }
+/* A content column of a host is under the width that stacks the catalog, yet fits its columns. */
+@container site (min-width: 720px) {
+  .actions-atlas .cat-row { grid-template-columns: 220px minmax(0, 1fr) auto; gap: var(--s5); }
+  .actions-atlas .cat-marks { justify-content: flex-end; }
+}
+/* The host's content column sets the width and the left edge. */
+.actions-atlas .catalog,
+.actions-atlas .col-main > :not(.mtoc) { max-width: none; margin-inline: 0; }

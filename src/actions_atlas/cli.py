@@ -103,6 +103,13 @@ def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
         "--embed", action="store_true", help="omit the sidebar and the theme toggle"
     )
     parser.add_argument(
+        "--host-page",
+        type=Path,
+        metavar="PAGE.html",
+        help="built page of your own site, holding <!-- actions-atlas:content -->, to use as the "
+        "template of every page (implies --embed)",
+    )
+    parser.add_argument(
         "--base-url",
         help="prefix every internal link and asset with this URL instead of relative links",
     )
@@ -160,7 +167,10 @@ def _build(args: argparse.Namespace) -> int:
             embed=args.embed,
             base_url=args.base_url,
             llms=settings.llms,
+            host_page=args.host_page,
+            host=settings.host,
         )
+        notes: list[str] = []
         build_site(
             model,
             args.output,
@@ -168,7 +178,10 @@ def _build(args: argparse.Namespace) -> int:
             args.repo.resolve().name,
             source_root=args.repo,
             read_files=[path for path in (args.config, args.coverage) if path],
+            notes=notes,
         )
+        for note in notes:
+            print(f"actions-atlas: {note}", file=sys.stderr)
     except OptionsError as error:
         print(f"actions-atlas: {error}", file=sys.stderr)
         return USAGE_EXIT_CODE

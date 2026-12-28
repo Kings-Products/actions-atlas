@@ -1,0 +1,10 @@
+{% from "partials/icons.html" import sprite %}
+<div class="actions-atlas" data-atlas>
+  {{ sprite() }}
+  <div class="site site-embed">
+    <div class="main" id="atlas-main">
+      {% block main %}{% endblock %}
+    </div>
+  </div>
+</div>
+<script src="{{ shell.script }}"></script>

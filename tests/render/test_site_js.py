@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from actions_atlas import read_repository
-from actions_atlas.render import build_site
+from actions_atlas.render import SiteOptions, build_site
 from render.chrome import find_chrome, run_page
 from render.support import FULL_FILES
 
@@ -219,6 +219,34 @@ buttons[0].click();
 await wait(100);
 out.writes = writes;
 out.label = buttons[0].querySelector('.label').textContent;
+"""
+
+HOST_PAGE = """<!DOCTYPE html>
+<html><head><style>
+ul li { list-style: square; margin-left: 30px; }
+code { border: 3px solid red; }
+input { box-shadow: 0 0 5px red; }
+body { white-space: pre; font-family: Courier; color: rgb(1, 2, 3); }
+</style></head>
+<body><button data-copy="a-yaml" id="theirs">theirs</button><div><!-- actions-atlas:content --></div></body>
+</html>
+"""
+
+HOSTED = r"""
+const root = document.querySelector('[data-atlas]');
+const style = (selector) => getComputedStyle(root.querySelector(selector));
+out.space = style('.code-head').whiteSpace;
+out.font = getComputedStyle(root).fontFamily;
+out.boxShadow = style('.pdef, .prow').boxShadow;
+out.codeBorder = style('pre code').borderTopWidth;
+const theirs = document.getElementById('theirs');
+theirs.click();
+await wait(100);
+out.theirs = theirs.textContent;
+out.scheme = getComputedStyle(root).colorScheme;
+document.body.setAttribute('data-md-color-scheme', 'slate');
+await wait(600);
+out.darkScheme = getComputedStyle(root).colorScheme;
 """
 
 NARROW = r"""
@@ -544,6 +572,42 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertEqual(len(result["keys"]), 1)
         self.assertTrue(result["keys"][0].startswith("actions-atlas-sidebar-scroll:/"))
+
+
+@unittest.skipUnless(CHROME or os.environ.get("CI"), "no Chrome found; set CHROME to run")
+class HostedPageBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not CHROME:
+            raise AssertionError("CI is set but no Chrome was found")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "repo"
+        for name, text in FULL_FILES.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
+        cls.site = Path(tmp.name) / "site"
+        cls.site.mkdir()
+        page = cls.site / "index.html"
+        page.write_text(HOST_PAGE, encoding="utf-8")
+        model = read_repository(root, repository="acme/tools")
+        build_site(model, cls.site, SiteOptions(host_page=page))
+        cls.result = run_page(CHROME, cls.site / "actions/build.html", HOSTED)
+
+    def test_the_rules_of_the_host_stay_out_of_the_container(self):
+        self.assertEqual(self.result["space"], "normal", self.result)
+        self.assertEqual(self.result["boxShadow"], "none")
+        self.assertEqual(self.result["codeBorder"], "0px")
+
+    def test_the_fonts_of_the_host_are_adopted(self):
+        self.assertEqual(self.result["font"], "Courier")
+
+    def test_a_control_of_the_host_is_not_touched_by_the_script(self):
+        self.assertEqual(self.result["theirs"], "theirs")
+
+    def test_the_theme_follows_the_mark_of_the_host(self):
+        self.assertEqual(self.result["scheme"], "light")
+        self.assertEqual(self.result["darkScheme"], "dark")
 
 
 if __name__ == "__main__":
