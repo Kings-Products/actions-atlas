@@ -31,6 +31,25 @@ class StatedTests(RequirementsCase):
         )
         self.assertEqual(model.actions["."].requirements[0].kind, RequirementKind.ENV)
 
+    def test_the_dot_of_an_abbreviation_does_not_end_the_sentence(self):
+        for text in (
+            "Needs contents: write, e.g. `gh release`.",
+            "Needs contents: write (E.g. To tag).",
+            "Needs contents: write, i.e. A token.",
+            "Needs contents: write (I.e. A token).",
+        ):
+            with self.subTest(text):
+                model = self.read({"action.yml": desc(text)})
+
+                self.assertEqual([r.text for r in model.actions["."].requirements], [text])
+
+    def test_a_word_that_ends_like_an_abbreviation_ends_the_sentence(self):
+        for text in ("Needs contents: write for Cafe.g.", "Needs contents: write for Mari.e."):
+            with self.subTest(text):
+                model = self.read({"action.yml": desc(f"{text} More.")})
+
+                self.assertEqual([r.text for r in model.actions["."].requirements], [text])
+
     def test_the_dump_lists_the_requirements(self):
         model = self.read({"action.yml": desc("Needs `contents: read`.")})
 

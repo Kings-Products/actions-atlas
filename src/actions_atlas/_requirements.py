@@ -34,7 +34,8 @@ _NEED = re.compile(r"\b(?:needs|requires|expects|must have)\b", re.IGNORECASE)
 _NEGATORS = frozenset({"not", "no", "never", "without", "nothing", "none", "neither"})
 _NEGATION_WINDOW = 60
 """Characters before a need word that are searched for a negator (its last three words count)."""
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z`'\"(\[<])")
+# The dot of "e.g." or "i.e." does not end a sentence.
+_SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\b[Ee]\.g\.)(?<!\b[Ii]\.e\.)\s+(?=[A-Z`'\"(\[<])")
 _CLAUSE_BREAK = re.compile(
     r";|,\s+not\b|\bbut\s+not\b|,\s+then\b|\b(?:that|which|who)\b|\band\s+(?:sets|exports|writes)\b",
     re.IGNORECASE,

@@ -25,7 +25,14 @@ class EscapeTests(unittest.TestCase):
         self.assertEqual(escape_text("one\n# two"), "one # two")
 
     def test_a_mark_that_opens_a_block_is_escaped(self):
-        cases = {"# a": "\\# a", "- a": "\\- a", "> a": "\\> a", "1. a": "1\\. a", "~~~": "\\~~~"}
+        cases = {
+            "# a": "\\# a",
+            "- a": "\\- a",
+            "> a": "\\> a",
+            "1. a": "1\\. a",
+            "1) a": "1\\) a",
+            "~~~": "\\~~~",
+        }
 
         for text, expected in cases.items():
             with self.subTest(text):
@@ -38,6 +45,10 @@ class EscapeTests(unittest.TestCase):
 class CodeTests(unittest.TestCase):
     def test_a_code_span_is_longer_than_the_backticks_inside(self):
         self.assertEqual(code_span("a `b` c"), "``a `b` c``")
+
+    def test_a_backtick_at_either_end_is_padded_off_the_fence(self):
+        self.assertEqual(code_span("a `b`"), "`` a `b` ``")
+        self.assertEqual(code_span("`b` c"), "`` `b` c ``")
 
     def test_a_code_span_of_nothing_stays_visible(self):
         self.assertEqual(code_span(""), '`""`')
