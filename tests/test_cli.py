@@ -527,6 +527,38 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(code, USAGE_EXIT_CODE)
 
 
+class HostPageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name) / "atlas"
+        self.site.mkdir()
+        self.page = self.site / "index.html"
+
+    def build(self) -> tuple[int, str, str]:
+        return run("build", str(FULL), "-o", str(self.site), "--host-page", str(self.page))
+
+    def test_the_host_page_holds_the_catalog_without_a_sidebar(self):
+        self.page.write_text(
+            "<html><head></head><body><!-- actions-atlas:content --></body></html>",
+            encoding="utf-8",
+        )
+
+        code, _, err = self.build()
+
+        html = self.page.read_text(encoding="utf-8")
+        self.assertEqual(code, 0, err)
+        self.assertIn('class="site site-embed"', html)
+        self.assertNotIn('class="sidebar"', html)
+        self.assertIn("no menu added", err)
+
+    def test_a_missing_host_page_is_a_usage_error(self):
+        code, _, err = self.build()
+
+        self.assertEqual(code, USAGE_EXIT_CODE)
+        self.assertIn("was not found", err)
+
+
 class InspectTests(unittest.TestCase):
     def test_prints_the_model_as_json_and_exits_with_zero(self):
         code, out, _ = run("inspect", str(FULL), "--repository", "fixture/repo")

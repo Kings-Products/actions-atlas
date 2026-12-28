@@ -23,7 +23,10 @@ TEMP_NAME = ".atlas-tmp"
 
 
 def prepare_output(
-    output: Path, source_root: Path | None, read_files: Iterable[Path]
+    output: Path,
+    source_root: Path | None,
+    read_files: Iterable[Path],
+    host_page: Path | None = None,
 ) -> tuple[str, ...]:
     """Check that `output` can receive a site and return the files its last build wrote.
 
@@ -31,6 +34,8 @@ def prepare_output(
         output: The folder the site is written to.
         source_root: The repository folder that was read, when known.
         read_files: Files the build read, as paths relative to the working folder or absolute.
+        host_page: The page of an existing site the build uses as template; a folder that holds
+            nothing but this file and its Markdown copy may receive the site.
 
     Returns:
         The paths, relative to `output`, that the previous build listed in its manifest; empty
@@ -55,7 +60,11 @@ def prepare_output(
             )
     if not folder.exists():
         return ()
-    if not any(folder.iterdir()):
+    template = _template_files(host_page)
+    if all(
+        entry in template and entry.is_file() and not entry.is_symlink()
+        for entry in folder.iterdir()
+    ):
         return ()
     manifest = folder / MANIFEST_NAME
     if manifest.is_symlink():
@@ -69,13 +78,17 @@ def prepare_output(
     return _read_manifest(folder, manifest)
 
 
-def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
+def publish(
+    output: Path, staged: Path, previous: tuple[str, ...], host_page: Path | None = None
+) -> None:
     """Replace the previous build in `output` with the files rendered in `staged`.
 
     Args:
         output: The folder of the site, already checked by `prepare_output`.
         staged: Folder that holds the new site.
         previous: What `prepare_output` returned.
+        host_page: The template page of an existing site. It and its Markdown copy may be
+            replaced without being listed, and are never deleted.
 
     Raises:
         OptionsError: A path the new site needs is a symbolic link, has the wrong type, or is a
@@ -85,10 +98,13 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
     new_files = sorted(
         path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()
     )
-    stale = tuple(name for name in previous if name not in new_files)
+    template = {_relative_name(folder, path) for path in _template_files(host_page)}
+    # A template file may have been written by the site's generator since the last build.
+    stale = tuple(name for name in previous if name not in new_files and name not in template)
     spelled_differently = _same_file_names(folder, stale, new_files)
     for name in new_files:
-        _check_destination(folder, name, name in previous or name in spelled_differently)
+        listed = name in previous or name in spelled_differently or name in template
+        _check_destination(folder, name, listed)
     temporaries = _temporary_names(new_files)
     for name in temporaries:
         if name not in previous and os.path.lexists(_path(folder, name)):
@@ -109,6 +125,27 @@ def publish(output: Path, staged: Path, previous: tuple[str, ...]) -> None:
     written = {_identity(folder.joinpath(*PurePosixPath(name).parts)) for name in new_files}
     _remove(folder, tuple(name for name in stale if _identity(_path(folder, name)) not in written))
     _write_manifest(folder, new_files)
+
+
+def _template_files(host_page: Path | None) -> tuple[Path, ...]:
+    """The files of the host site that stand for the template: the page and its Markdown copy.
+
+    Generators that publish their pages as text (`llmstxt` plugins) write the copy beside the page.
+    """
+    if host_page is None:
+        return ()
+    page = host_page.resolve()
+    return (page, page.with_suffix(".md"))
+
+
+def _relative_name(folder: Path, path: Path) -> str | None:
+    """The manifest spelling of `path` inside `folder`, or None when it is elsewhere.
+
+    A link is not followed: it is not the file of the template.
+    """
+    if not path.is_relative_to(folder):
+        return None
+    return path.relative_to(folder).as_posix()
 
 
 def _temporary_names(new_files: list[str]) -> list[str]:

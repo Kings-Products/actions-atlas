@@ -627,3 +627,4 @@ class PageShell:
     sidebar: Sidebar | None = None
     embed: bool = False
     llms: LlmsLinks | None = None
+    layout: str = "base.html"
