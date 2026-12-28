@@ -21,8 +21,9 @@ _TOKEN = re.compile(
 )
 
 
-# A mark followed by a lower case word belongs to an abbreviation.
-_SENTENCE_END = re.compile(r"[.!?](?= [^a-z]|$)")
+# A mark followed by a lower case word belongs to an abbreviation, as does the dot of "e.g." and
+# "i.e." before anything.
+_SENTENCE_END = re.compile(r"[.!?](?<!\b[Ee]\.g\.)(?<!\b[Ii]\.e\.)(?= [^a-z]|$)")
 
 
 @dataclass(frozen=True)

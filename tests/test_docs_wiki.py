@@ -96,6 +96,25 @@ class DescriptionTests(unittest.TestCase):
 
         self.assertEqual(describe(text, HANDOFFS), "Work that moves, e.g. an artifact of a run.")
 
+    def test_the_dot_of_an_abbreviation_does_not_end_the_description(self):
+        for sentence in (
+            "Files that move, e.g. `report`.",
+            "Files that move (E.g. Reports).",
+            "Files that move, i.e. Artifacts.",
+            "Files that move (I.e. Artifacts).",
+        ):
+            with self.subTest(sentence):
+                text = f"# Handoffs\n\n{sentence} More.\n"
+
+                self.assertEqual(describe(text, HANDOFFS), sentence)
+
+    def test_a_word_that_ends_like_an_abbreviation_ends_the_description(self):
+        for sentence in ("Files of Cafe.g.", "Files of Mari.e."):
+            with self.subTest(sentence):
+                text = f"# Handoffs\n\n{sentence} More.\n"
+
+                self.assertEqual(describe(text, HANDOFFS), sentence)
+
     def test_a_page_with_no_paragraph_under_its_title_is_refused(self):
         blocks = [
             "| Key | What |\n|---|---|",

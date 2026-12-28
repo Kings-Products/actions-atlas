@@ -141,6 +141,21 @@ class Yaml12Tests(unittest.TestCase):
             load_yaml("[" * 100000 + "]" * 100000)
 
 
+class TaggedValueTests(unittest.TestCase):
+    def test_a_value_that_does_not_fit_its_explicit_tag_is_a_parse_error(self):
+        for text in (
+            "a: !!bool maybe",
+            "a: !!timestamp nonsense",
+            "a: !!float ''",
+            "a: !!float x",
+            "a: !!float " + ":".join(["1"] * 400),
+            "a: !!int abc",
+            "!!merge [b]: c",
+        ):
+            with self.subTest(text), self.assertRaises(ParseError):
+                load_yaml(text)
+
+
 class JsonableTests(unittest.TestCase):
     def test_a_node_that_contains_itself_through_an_alias_is_a_parse_error(self):
         data = load_yaml("a: &x [*x]\n")

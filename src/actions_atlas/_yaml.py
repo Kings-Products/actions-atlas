@@ -103,6 +103,9 @@ def load_yaml(text: str) -> Any:
         raise ParseError(f"invalid YAML: {detail}") from error
     except (RecursionError, ValueError) as error:
         raise ParseError(f"unreadable: {error or type(error).__name__}") from error
+    except (AttributeError, IndexError, KeyError, OverflowError, TypeError) as error:
+        # PyYAML's constructors do not check the text of an explicit tag such as `!!bool maybe`.
+        raise ParseError("invalid YAML: a value does not fit its tag") from error
 
 
 def _check_depth(text: str) -> None:
