@@ -62,7 +62,7 @@ class WorkflowPageTests(SiteCase):
 
         page = read_page(site, "workflows/callable.html")
 
-        self.assertTrue(page.find(cls="os-unknown"))
+        self.assertTrue(page.find("article", cls="yf-tone-plain"))
         self.assertIn("unknown-box", page.text())
 
     def test_a_need_pointing_at_a_missing_job_does_not_break_the_page(self):
@@ -84,7 +84,7 @@ class WorkflowPageTests(SiteCase):
 
         page = read_page(site, "workflows/cycle.html")
 
-        self.assertEqual(len(page.find(cls="jobc")), 2)
+        self.assertEqual(len(page.find(cls="yf-card")), 2)
 
 
 REUSABLE = """

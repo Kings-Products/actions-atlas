@@ -1,2 +1,7 @@
 Actions Atlas
 Copyright 2026 Guilherme Reis
+
+A generated site also includes:
+
+- The style sheet and script of yaml2flow (https://github.com/Kings-Products/yaml2flow), Apache
+  License 2.0, by the same author, inside assets/site.css and assets/site.js.

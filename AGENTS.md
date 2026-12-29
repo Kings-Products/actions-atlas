@@ -35,12 +35,12 @@ prints the JSON model, `build` renders the site.
 | `render/_options.py` | `SiteOptions`, `Style`, ref resolution and the coverage file |
 | `render/_context.py` | `SiteContext`: what every page builder shares (model, links, prose, `uses` resolver) |
 | `render/_action.py`, `_workflow.py`, `_catalog.py`, `_sidebar.py` | One builder per page type, returning the typed views |
-| `render/_params.py` (inputs, outputs, secrets and requirements rows), `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` lays out the columns by `needs` depth |
+| `render/_params.py` (inputs, outputs, secrets and requirements rows), `_usage.py`, `_refs.py`, `_steps.py`, `_jobs.py`, `_graph.py`, `_runners.py` | Section builders; `_graph.py` describes the jobs, their `needs` and hand-overs; the library `yaml2flow` draws the graph |
 | `render/_views.py` | The dataclasses handed to the templates |
 | `render/_llms.py` | `write_llms`: `llms.txt`, `llms-full.txt` and a Markdown copy of each page, written from the same views as the HTML |
 | `render/_markdown.py` | Escaping, code spans and fences, and the Markdown forms of `Prose` and `PageLinks` |
 | `render/_links.py`, `_names.py`, `_text.py` | Relative links, page names and key grouping, text and inline-code helpers |
-| `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` and the chosen style (scoped and wrapped for a host page); the Jinja environment |
+| `render/_assets.py`, `_environment.py` | Copying `site.css`, `site.js` (each joined with the sheet and script of `yaml2flow`) and the chosen style (scoped and wrapped for a host page); the Jinja environment |
 | `render/_host.py` | `HostPage`: a built page of an existing site used as the template (`--host-page`): reads it once, changes only markers, relative URLs, title, metadata and stylesheet links, finds its menu |
 | `render/_menu.py` | The groups as a menu in the host's markup, and `menu.json` |
 | `render/_scope.py` | `scope_css`: prefixes every selector with `.actions-atlas`; the dark theme follows the host's marks |
@@ -145,3 +145,6 @@ checks that need the wiki run in the build, not in the unit tests, which stay of
 - Third-party actions, if ever needed, are pinned by commit SHA with the version in a comment;
   `actions/*` and `Kings-Platform/*` use the tag.
 - Comments explain only a non-obvious technical why.
+- The job graph is `yaml2flow`. Its ids take the prefix `<page id>-graph`, which the popover id
+  depends on. Its theme is the graph section of `static/site.css`. A change to the drawing itself
+  belongs in the library.

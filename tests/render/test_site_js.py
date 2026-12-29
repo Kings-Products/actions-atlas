@@ -125,29 +125,32 @@ out.back = document.documentElement.getAttribute('data-theme');
 """
 
 GRAPH = r"""
-const graph = document.querySelector('.jgraph');
-const heads = [...graph.querySelectorAll('button.jobc-head')];
-const card = graph.querySelector('.jobc[data-job="b"]');
+const graph = document.querySelector('.yf-graph');
+const heads = [...graph.querySelectorAll('button.yf-head')];
+const card = [...graph.querySelectorAll('.yf-card')].find((c) => c.querySelector('.yf-name').textContent === 'b');
 await wait(300);
-out.edges = graph.querySelectorAll('.graph-edges path').length;
-const passing = [...graph.querySelectorAll('.graph-edges path.passes')];
+out.edges = graph.querySelectorAll('.yf-edges path').length;
+out.padTop = parseFloat(getComputedStyle(graph).paddingTop);
+const floor = graph.getBoundingClientRect().bottom;
+out.below = [...graph.querySelectorAll('.yf-edges path')].filter((p) => p.getBoundingClientRect().bottom > floor).length;
+const passing = [...graph.querySelectorAll('.yf-edges path.yf-dotted')];
 out.passes = passing.length;
 out.passesDashed = passing.every((p) => getComputedStyle(p).strokeDasharray !== 'none');
 card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-out.hoverHighlight = graph.querySelectorAll('.graph-edges path.hl').length;
-const head = card.querySelector('button.jobc-head');
+out.hoverHighlight = graph.querySelectorAll('.yf-edges path.hl').length;
+const head = card.querySelector('button.yf-head');
 out.closedBefore = head.getAttribute('aria-expanded');
 head.click();
 await wait(400);
 out.opened = head.getAttribute('aria-expanded');
 out.cardOpen = card.classList.contains('is-open');
-out.highlightAfterOpen = graph.querySelectorAll('.graph-edges path.hl').length;
-out.markersHighlighted = graph.querySelectorAll('.hmark.hl').length;
+out.highlightAfterOpen = graph.querySelectorAll('.yf-edges path.hl').length;
+out.markersHighlighted = graph.querySelectorAll('.yf-mark.hl').length;
 head.click();
 await wait(300);
 out.closedAgain = head.getAttribute('aria-expanded');
 
-const marks = [...graph.querySelectorAll('.hmark')];
+const marks = [...graph.querySelectorAll('.yf-mark')];
 out.markers = marks.length;
 out.unreachable = [];
 out.overlaps = 0;
@@ -161,7 +164,7 @@ marks.forEach((mark, index) => {
     if (box.left < o.right && o.left < box.right && box.top < o.bottom && o.top < box.bottom) out.overlaps += 1;
   });
 });
-const pop = graph.closest('.graph-figure').querySelector('.gpop');
+const pop = graph.closest('.yf-figure').querySelector('.yf-pop');
 marks[0].click();
 await wait(100);
 out.popOpen = !pop.hidden;
@@ -173,20 +176,20 @@ out.popClosed = pop.hidden;
 """
 
 POSSIBLE = r"""
-const graph = document.querySelector('.jgraph');
+const graph = document.querySelector('.yf-graph');
 await wait(300);
-const figure = graph.closest('.graph-figure');
-const pop = figure.querySelector('.gpop');
-const mark = graph.querySelector('.hmark');
-out.markPossible = mark.classList.contains('possible');
+const figure = graph.closest('.yf-figure');
+const pop = figure.querySelector('.yf-pop');
+const mark = graph.querySelector('.yf-mark');
+out.markPossible = mark.classList.contains('yf-is-uncertain');
 out.markLabel = mark.getAttribute('aria-label');
 mark.click();
 await wait(100);
 out.edgePopHeading = pop.querySelector('h3').textContent;
 out.edgePopNote = pop.textContent.includes('Only a possibility');
 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-const term = graph.querySelector('.term');
-out.terminals = graph.querySelectorAll('.term').length;
+const term = graph.querySelector('.yf-port');
+out.terminals = graph.querySelectorAll('.yf-port').length;
 term.click();
 await wait(100);
 out.termPop = pop.textContent;
@@ -261,7 +264,7 @@ out.scroll = frame.contentDocument.documentElement.scrollWidth;
 
 OVERLAP = r"""
 await wait(800);
-const marks = [...document.querySelectorAll('button.hmark')];
+const marks = [...document.querySelectorAll('button.yf-mark')];
 out.markers = marks.length;
 out.overlaps = 0;
 marks.forEach((mark, index) => {
@@ -275,10 +278,10 @@ marks.forEach((mark, index) => {
 
 POPOVER_TEXT = r"""
 await wait(800);
-const mark = document.querySelector('button.hmark');
+const mark = document.querySelector('button.yf-mark');
 mark.click();
 await wait(100);
-const pop = document.querySelector('.gpop');
+const pop = document.querySelector('.yf-pop');
 out.open = !pop.hidden;
 out.images = pop.querySelectorAll('img').length;
 out.pwned = window.pwned === 1;
@@ -309,9 +312,73 @@ doc.querySelectorAll('.cat-marks .tag').forEach((tag) => {
 out.tags = doc.querySelectorAll('.cat-marks .tag').length;
 """
 
+FACTS = r"""
+const frame = document.createElement('iframe');
+frame.style.cssText = 'width:390px;height:800px;border:0';
+document.body.appendChild(frame);
+await new Promise((resolve) => { frame.onload = resolve; frame.src = location.pathname.split('/').pop().replace(/^smoke-/, ''); });
+await wait(600);
+out.shown = [...frame.contentDocument.querySelectorAll('.yf-links')].map((list) => list.innerText);
+"""
+
 STORE_TOP = """
 sessionStorage.setItem('actions-atlas-sidebar-scroll:' + new URL(document.querySelector('.sb-repo').href).pathname, '0');
 """
+
+
+CONDITIONS_WORKFLOW = """
+name: conditions
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - {if: always(), uses: ./actions/build}
+      - {if: always(), run: make}
+      - {if: always(), uses: actions/checkout@v4, name: Get the code}
+      - uses: actions/upload-artifact@v4
+        with: {name: pack, path: out}
+  ship:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - {uses: actions/download-artifact@v4, with: {name: pack}}
+"""
+
+NUMBERS = r"""
+document.querySelector('.yf-head').click();
+await wait(500);
+out.off = [...document.querySelectorAll('.yf-step')].filter((s) => s.querySelector('.yf-expand'))
+  .map((step) => {
+    const box = (css) => step.querySelector(css)?.getBoundingClientRect();
+    const label = box('.yf-label'), last = box('.yf-uses') || label, number = box('.yf-ix');
+    return Math.abs((number.top + number.bottom) / 2 - (label.top + last.bottom) / 2);
+  });
+"""
+
+TAPPED = r"""
+const card = document.querySelector('.yf-card');
+card.classList.add('is-hl');
+await wait(500);
+out.ring = getComputedStyle(card).boxShadow;
+const graph = document.querySelector('.yf-graph');
+graph.style.paddingBottom = '60px';
+out.below = getComputedStyle(graph).paddingBottom;
+const [first, second] = [...document.querySelectorAll('.yf-card')].map((c) => c.getBoundingClientRect());
+out.gap = Math.round(second.top - first.bottom);
+"""
+
+# What a theme tells apart by the hooks of the drawing: a file, a value and the rows of a port.
+HOOKS = r"""
+const style = (css) => getComputedStyle(document.querySelector(css));
+out.sample = style('.yf-demo[data-icon="file"]').width;
+document.querySelector('.yf-port').click();
+await wait(300);
+out.name = style('.yf-pop [data-row="name"] dd').fontFamily;
+out.via = style('.yf-pop dl > div:nth-child(3) dd').fontFamily;
+"""
+
+STACKED_GRAPH = "out.display = getComputedStyle(document.querySelector('.yf-graph')).display;"
 
 
 @unittest.skipUnless(CHROME or os.environ.get("CI"), "no Chrome found; set CHROME to run")
@@ -340,6 +407,7 @@ class BrowserSmokeTests(unittest.TestCase):
             "    steps:\n      - {uses: actions/download-artifact@v4, with: {name: one}}\n"
         )
         files[".github/workflows/crossing.yml"] = _crossing_workflow()
+        files[".github/workflows/conditions.yml"] = CONDITIONS_WORKFLOW
         url = "https://example.test/" + "a" * 200
         files["actions/narrow/action.yml"] = (
             f"name: narrow\ndescription: See {url}\n"
@@ -488,6 +556,22 @@ class BrowserSmokeTests(unittest.TestCase):
         self.assertEqual(result["name"], "Dark")
         self.assertEqual(result["back"], result["before"])
 
+    def test_a_handoff_past_a_job_in_between_has_a_lane_above_the_cards(self):
+        result = self.run_script("workflows/busy.html", GRAPH)
+
+        self.assertEqual(result["padTop"], 40)
+
+    def test_the_graph_is_tall_enough_for_the_lines_of_what_enters_and_leaves(self):
+        result = self.run_script("workflows/busy.html", GRAPH)
+
+        self.assertEqual(result["below"], 0)
+
+    def test_a_stacked_card_says_what_it_needs_without_repeating_its_runner(self):
+        shown = self.run_script("workflows/busy.html", FACTS)["shown"]
+
+        self.assertIn("needs: a", " ".join(shown))
+        self.assertNotIn("Linux:", " ".join(shown))
+
     def test_opening_a_job_card_keeps_the_highlight_of_its_edges(self):
         result = self.run_script("workflows/busy.html", GRAPH)
 
@@ -572,6 +656,34 @@ class BrowserSmokeTests(unittest.TestCase):
 
         self.assertEqual(len(result["keys"]), 1)
         self.assertTrue(result["keys"][0].startswith("actions-atlas-sidebar-scroll:/"))
+
+    def test_the_number_of_a_step_with_a_condition_stays_beside_its_label_on_a_phone(self):
+        offsets = self.run_script("workflows/conditions.html", NUMBERS, width=390)["off"]
+
+        self.assertEqual(len(offsets), 3)
+        self.assertLess(max(offsets), 1.5, offsets)
+
+    def test_a_narrow_page_has_no_ring_on_a_tapped_card_and_no_space_left_for_lines(self):
+        result = self.run_script("workflows/busy.html", TAPPED, width=600)
+
+        self.assertEqual(result["ring"], "none")
+        self.assertEqual(result["below"], "0px")
+        self.assertGreaterEqual(result["gap"], 12)
+
+    def test_the_cards_stack_on_a_narrow_page_whatever_its_padding(self):
+        padding = "document.documentElement.style.setProperty('--s4', '4px');"
+        result = run_page(
+            CHROME, self.site / "workflows/busy.html", STACKED_GRAPH, padding, width=755
+        )
+
+        self.assertEqual(result, {"display": "block"})
+
+    def test_the_sheet_tells_files_and_the_rows_of_a_port_apart(self):
+        result = self.run_script("workflows/guess.html", HOOKS)
+
+        self.assertEqual(result["sample"], "24px")
+        self.assertIn("mono", result["name"].lower())
+        self.assertNotEqual(result["name"], result["via"])
 
 
 @unittest.skipUnless(CHROME or os.environ.get("CI"), "no Chrome found; set CHROME to run")

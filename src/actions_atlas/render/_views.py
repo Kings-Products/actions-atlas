@@ -33,30 +33,6 @@ class InputsMode(StrEnum):
     FILTERED = "filtered"
 
 
-class LegendKind(StrEnum):
-    """The sample drawn for an entry of the graph legend."""
-
-    SWATCH = "swatch"
-    MARK = "mark"
-    LINE = "line"
-    HANDOFF = "hmark"
-
-
-class LineStyle(StrEnum):
-    """How a line of the graph, and its legend sample, is drawn."""
-
-    SOLID = "solid"
-    DASHED = "dashed"
-    DOTTED = "dotted"
-
-
-class TerminalSide(StrEnum):
-    """Which end of the graph a terminal sits at."""
-
-    IN = "in"
-    OUT = "out"
-
-
 class FactKind(StrEnum):
     """How the value of a job fact is shown."""
 
@@ -449,15 +425,6 @@ class Runner:
 
 
 @dataclass(frozen=True)
-class JobMark:
-    """A small tag on a job card."""
-
-    text: str
-    title: str | None = None
-    axes: bool = False
-
-
-@dataclass(frozen=True)
 class JobStep:
     """A step listed inside an opened card."""
 
@@ -467,7 +434,6 @@ class JobStep:
     sub: str | None
     kind: str | None
     condition: str | None
-    condition_id: str | None
 
 
 @dataclass(frozen=True)
@@ -481,7 +447,7 @@ class FlowPart:
 
 @dataclass(frozen=True)
 class FlowItem:
-    """A line of the phone view of a card: where it comes from or goes to, and what moves."""
+    """A hand-over of a job: where it comes from or goes to, and what moves."""
 
     who: str
     parts: tuple[FlowPart, ...]
@@ -500,83 +466,22 @@ class FlowLists:
 
 @dataclass(frozen=True)
 class JobCard:
-    """A job of the graph."""
+    """What the graph shows of a job, as the Markdown copy of a page tells it."""
 
     id: str
-    column: int
-    needs: tuple[str, ...]
-    drawn_needs: tuple[str, ...]
-    indirect_needs: tuple[str, ...]
-    os_class: str
-    runner: Runner | None
-    marks: tuple[JobMark, ...]
+    is_call: bool
+    """Whether the job calls a reusable workflow instead of running steps."""
     steps: tuple[JobStep, ...] = ()
-    calls: Link | None = None
-    open: bool = False
-    steps_id: str = ""
-    step_count: str = ""
     flow: FlowLists | None = None
-
-    @property
-    def is_call(self) -> bool:
-        """Whether the job calls a reusable workflow instead of running steps."""
-        return self.os_class == "call"
-
-    @property
-    def needs_text(self) -> str:
-        """Dependencies as listed on the card."""
-        return ", ".join(self.needs)
-
-
-@dataclass(frozen=True)
-class Terminal:
-    """A dashed entry or exit of the graph."""
-
-    side: TerminalSide
-    index: int
-    job: str
-    kind_label: str
-    icon: str
-    name: str
-    possible: str = ""
-    """What the file may do when it is only a possibility, such as "may be kept in the run"."""
-
-
-@dataclass(frozen=True)
-class LegendItem:
-    """An entry of the graph legend."""
-
-    kind: LegendKind
-    label: str
-    icon: str | None = None
-    os_class: str | None = None
-    line: LineStyle = LineStyle.SOLID
-    mark: str | None = None
-
-
-@dataclass(frozen=True)
-class GraphColumn:
-    """A column of the graph: the cards of a depth, or the terminals at one side."""
-
-    cards: tuple[JobCard, ...] = ()
-    terminals: tuple[Terminal, ...] = ()
 
 
 @dataclass(frozen=True)
 class GraphBody:
     """The job graph of a workflow."""
 
-    legend: tuple[LegendItem, ...]
-    columns: tuple[GraphColumn, ...]
-    columns_css: str
-    job_width: int
-    pad_top: int
-    pad_bottom: int
-    expand_all: bool
+    drawing: Markup
     caption: Markup
-    geometry: str
-    order_label: str
-    data_json: Markup
+    cards: tuple[JobCard, ...]
 
 
 @dataclass(frozen=True)

@@ -89,14 +89,13 @@ class AccessibilityTests(SiteCase):
         self.assertNotIn("aria-label", button.attrs)
 
     def test_the_expand_all_button_has_no_pressed_state_because_its_label_changes(self):
-        button = [
-            b for b in self.page("workflows/ci.html").find("button") if b.text == "Expand all"
-        ]
+        # The script of the drawing writes the label, which it changes as the cards open.
+        button = self.page("workflows/ci.html").find("button", cls="yf-btn", data_yf_all=None)
 
         self.assertNotIn("aria-pressed", button[0].attrs)
 
     def test_the_popover_dialog_has_an_id_the_script_can_label_it_by(self):
-        popover = self.page("workflows/ci.html").find("div", cls="gpop")[0]
+        popover = self.page("workflows/ci.html").find("div", cls="yf-pop")[0]
 
         self.assertEqual((popover.attrs["role"], popover.attrs["id"]), ("dialog", "w-graph-pop"))
 
@@ -421,6 +420,50 @@ class BaseUrlTests(SiteCase):
                 icon = read_page(site, "actions/git/tag.html").find("link", rel="icon")[0]
 
                 self.assertEqual(icon.attrs["href"], "../../assets/favicon.svg")
+
+    def test_the_links_of_a_graph_keep_whatever_base_url_the_operator_gave(self):
+        for base in ("//host.test/docs", "file:///srv/site docs", "https://host.test/my docs"):
+            with self.subTest(base=base):
+                site = self.build(FULL_FILES, base_url=base)
+
+                page = read_page(site, "workflows/ci.html")
+                links = [
+                    a.attrs["href"]
+                    for cls in ("yf-head", "yf-label")
+                    for a in page.find("a", cls=cls)
+                ]
+
+                self.assertTrue(links)
+                for href in links:
+                    self.assertTrue(href.startswith((f"{base}/", "https://github.com/")), href)
+                self.assertTrue([href for href in links if href.startswith(f"{base}/")])
+
+
+class GraphOrderTests(SiteCase):
+    def test_the_graph_lists_what_a_job_passes_on_in_the_order_of_the_markdown_copy(self):
+        download = "- {uses: actions/download-artifact@v4, with: {name: pack}}"
+        workflow = (
+            "on: push\njobs:\n"
+            "  build:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - {uses: actions/upload-artifact@v4, with: {name: pack, path: o}}\n"
+            "  b:\n    needs: build\n    runs-on: ubuntu-latest\n    steps: []\n"
+            f"  c:\n    needs: b\n    runs-on: ubuntu-latest\n    steps:\n      {download}\n"
+            f"  d:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      {download}\n"
+        )
+        site = self.build({".github/workflows/w.yml": workflow})
+
+        page = read_page(site, "workflows/w.html")
+        passes = [e.text.strip() for e in page.find("span", cls="yf-who")]
+
+        self.assertEqual([p for p in passes if p.startswith("to ")], ["to c", "to d"])
+
+    def test_a_job_id_github_refuses_still_gets_a_drawing(self):
+        workflow = "on: push\njobs:\n  a.b: {runs-on: x, steps: [{run: y}]}\n  a_b: {runs-on: x, steps: []}\n"
+        site = self.build({".github/workflows/w.yml": workflow})
+
+        heads = read_page(site, "workflows/w.html").find("button", cls="yf-head")
+
+        self.assertEqual(len({h.attrs["aria-controls"] for h in heads}), 2)
 
 
 class StyleTests(SiteCase):

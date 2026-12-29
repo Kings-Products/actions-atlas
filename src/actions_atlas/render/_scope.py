@@ -40,6 +40,8 @@ _ROOT = re.compile(rf"{_ROOT_NAME}|:(?:is|where)\(\s*(?:{_ROOT_NAME}\s*,\s*)*{_R
 _QUALIFIER = re.compile(
     r"\.(?:[-\w]|\\.)+|#(?:[-\w]|\\.)+|\[[^\]]*\]|::?[-\w]+(?:\((?:[^()]|\([^()]*\))*\))?"
 )
+# `:where(:root:not(...))` wraps a root with a condition, to weigh nothing.
+_WRAPPED_ROOT = re.compile(r"^:where\((:root(?::not\([^()]*\))+)\)")
 _DARK_QUALIFIER = re.compile(
     r"""\.dark(?![-\w])|\[data-theme=["']?dark["']?\]|\[data-md-color-scheme=["']?slate["']?\]"""
 )
@@ -90,7 +92,7 @@ def _rule(prelude: str, body: str, theme: HostTheme) -> Iterator[str]:
 
 def _scope_selector(selector: str, theme: HostTheme) -> str:
     """One selector of a list, as seen from inside the container."""
-    rest = selector.strip()
+    rest = _WRAPPED_ROOT.sub(r"\1", selector.strip())
     if rest.startswith(CONTAINER):
         return rest
     qualifiers: list[str] = []

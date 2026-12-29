@@ -28,7 +28,7 @@
   --r-sm: 4px; --r-md: 6px;
 
   --w-sidebar: 264px; --w-content: 920px; --w-graph: 1480px; --w-panel: 200px; --w-gutter: 48px;
-  --job-w: 176px; --job-gx: 56px; --job-gy: 16px; --term-w: 208px;
+  --job-gx: 56px; --job-gy: 16px; --term-w: 208px;
 
   --dur-fast: 150ms;
 
@@ -135,9 +135,6 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .tag.mono { font-family: var(--font-mono); }
 .tag.req { border-color: var(--accent); color: var(--accent); }
 .tag.dep { border-style: dashed; color: var(--text); }
-.mk { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; font: 500 var(--fs-caption)/var(--lh-caption) var(--font-mono); color: var(--text-2); white-space: nowrap; }
-.mk.possible { height: 16px; padding: 0 4px; border-style: dashed; font-style: italic; }
-.mk.axes { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--bg); color: var(--text); font: 500 var(--fs-small)/var(--lh-caption) var(--font-ui); cursor: pointer; text-decoration: none; }
 .btn:hover { background: var(--bg-muted); color: var(--text); }
 .btn .icon { --icon-size: 14px; }
@@ -307,116 +304,110 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
 .empty .btn { margin-top: var(--s2); }
 
 /* ---------- 11. Job graph ---------- */
-.graph-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: calc(-1 * var(--s2)) 0 var(--s4); }
-.legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-2); }
-.legend .item { display: inline-flex; align-items: center; gap: var(--s2); }
-.swatch { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; border: 2px solid var(--border-strong); border-radius: 4px; }
-.swatch .icon { --icon-size: 12px; }
-.swatch.os-linux { border-color: var(--os-linux); }
-.swatch.os-windows { border-color: var(--os-windows); }
-.swatch.os-macos { border-color: var(--os-macos); }
-.swatch.os-expr { border-color: var(--text-3); border-style: dashed; }
-.swatch.os-call { border-width: 1px; }
-.lsample path { stroke: var(--text-3); stroke-width: 1.5; fill: none; }
-
-.graph-figure { --graph-w: min(100cqw, var(--w-graph)); position: relative; width: var(--graph-w); margin: 0 calc((100% - var(--graph-w)) / 2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
-.graph-figure.can-right::after, .graph-figure.can-left::before { content: ""; position: absolute; top: 44px; bottom: 0; width: 40px; pointer-events: none; z-index: 3; background: color-mix(in srgb, var(--bg-subtle) 80%, transparent); }
-.graph-figure.can-right::after { right: 0; border-right: 2px solid var(--accent); border-radius: 0 var(--r-md) var(--r-md) 0; }
-.graph-figure.can-left::before { left: 0; border-left: 2px solid var(--accent); border-radius: var(--r-md) 0 0 var(--r-md); }
-.gctl { display: flex; align-items: center; justify-content: flex-end; gap: var(--s1); padding: var(--s2) var(--s2) 0; }
-.gctl .btn { height: 32px; min-width: 32px; justify-content: center; padding: 0 8px; }
-.gpct { min-width: 44px; text-align: center; font: var(--fs-caption)/var(--lh-caption) var(--font-mono); color: var(--text-2); }
-.gview { position: relative; overflow: auto; padding: var(--s4) var(--s5) var(--s5); scrollbar-width: thin; }
-.gview:focus-visible { outline-offset: -2px; }
-.gmore { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin: 0; padding: 0 var(--s5) var(--s3); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--accent); }
-.gzoom { position: relative; }
+/* The graph is drawn by yaml2flow, whose sheet comes first in this file: this section themes it,
+   through its --yf-* properties and its yf-* classes. The properties are set on the drawing itself,
+   so that they win in either theme. */
+.graph .yf {
+  --yf-bg: var(--bg); --yf-panel: var(--bg-subtle); --yf-raised: var(--bg); --yf-hover: var(--bg-muted);
+  --yf-line: var(--border); --yf-border: var(--border-control); --yf-pop-border: var(--border-strong);
+  --yf-strong: var(--border-strong); --yf-edge: var(--border-strong); --yf-node: var(--text-3);
+  --yf-hl: var(--accent); --yf-glow: var(--accent-subtle); --yf-focus: var(--accent);
+  --yf-text: var(--text); --yf-soft: var(--text-2); --yf-muted: var(--text-3);
+  --yf-amber: var(--os-linux); --yf-blue: var(--os-windows); --yf-slate: var(--os-macos);
+  --yf-font: var(--font-ui); --yf-mono: var(--font-mono);
+  --yf-t-mini: var(--fs-caption); --yf-t-label: var(--fs-caption); --yf-t-small: var(--fs-small);
+  --yf-t-name: var(--fs-meta); --yf-t-ui: var(--fs-meta); --yf-t-body: var(--fs-body);
+  --yf-s1: var(--s1); --yf-s2: var(--s2); --yf-s3: var(--s3); --yf-s4: var(--s4); --yf-s5: var(--s5);
+  --yf-r: var(--r-md); --yf-gap: var(--job-gx); --yf-row-gap: var(--job-gy); --yf-port-w: var(--term-w);
+  --yf-pop-w: 360px; --yf-head-h: 72px; --yf-btn-h: 32px; --yf-wrap: wrap;
+  --yf-narrow-drawn: inline-flex; --yf-narrow-btn: 100%;
+  line-height: var(--lh-body); overflow-wrap: inherit;
+  /* yaml2flow stacks the cards by the width of the drawing; here the width of the page decides, so
+     the drawing is a query container only on a narrow page */
+  container-type: normal;
+}
 .graph-caption { margin: var(--s3) 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-3); }
+.graph .yf-tools { margin-top: calc(-1 * var(--s2)); }
+.graph .yf-legend { line-height: var(--lh-small); }
+.graph .yf-legend li { overflow-wrap: inherit; }
+.graph .yf .yf-btn { gap: 6px; height: 32px; padding: 0 10px; border-radius: var(--r-sm); font: 500 var(--fs-small)/var(--lh-caption) var(--font-ui); }
+.graph .yf .yf-btn:hover { background: var(--bg-muted); }
+.graph .yf .yf-zoom-tools .yf-btn { min-width: 32px; padding: 0 8px; }
+.graph .yf .yf-pct { line-height: var(--lh-caption); }
+.graph .yf-figure { --graph-w: min(100cqw, var(--w-graph)); width: var(--graph-w); margin: 0 calc((100% - var(--graph-w)) / 2); }
+.graph .yf-figure.can-right::after, .graph .yf-figure.can-left::before { top: 44px; box-sizing: content-box; }
+.graph .yf p.yf-more { display: flex; position: static; align-items: center; justify-content: flex-end; gap: 4px; line-height: var(--lh-small); }
+.graph .yf-graph { padding-bottom: 22px; }
+.graph .yf p.yf-more .yf-icon { width: 13px; height: 13px; }
 
-.jgraph { position: relative; display: grid; grid-template-columns: var(--graph-cols); column-gap: var(--job-gx); align-items: start; width: max-content; padding: var(--pad-top, 12px) 0 var(--pad-bottom, 12px); transform-origin: 0 0; }
-.gcol { display: flex; flex-direction: column; gap: var(--job-gy); min-width: 0; }
-.gterms { justify-content: flex-start; gap: var(--s3); }
-.graph-edges { position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; overflow: visible; }
-.graph-edges path { fill: none; stroke: var(--border-strong); stroke-width: 1.5; transition: stroke var(--dur-fast) ease-out, opacity var(--dur-fast) ease-out; }
-.graph-edges path.flow { stroke-dasharray: 5 4; }
-.graph-edges path.passes { stroke-dasharray: 1.5 3; stroke-linecap: round; }
-.graph-edges circle { fill: var(--bg); stroke: var(--text-3); stroke-width: 1.5; }
-.jgraph.has-hl .graph-edges path:not(.hl) { opacity: .25; }
-.jgraph.has-hl .graph-edges path.hl { stroke: var(--accent); stroke-width: 2; }
-.jgraph.has-hl .hmark:not(.hl), .jgraph.has-hl .term:not(.hl) { opacity: .4; }
+.graph .yf-tag { border-radius: 3px; padding: 0 5px; font-weight: 500; }
+.graph .yf-tag.yf-uncertain { line-height: 14px; padding: 0 4px; font-style: italic; }
+.graph .yf-legend .yf-tag, .graph .yf-meta .yf-tag { white-space: nowrap; }
+.graph .yf-legend .yf-tag.yf-uncertain { white-space: nowrap; }
+.graph .yf-meta .yf-tag[title^="matrix:"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-.jobc { position: relative; z-index: 1; width: var(--job-w); border: 2px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text); }
-.jobc.os-linux { border-color: var(--os-linux); }
-.jobc.os-windows { border-color: var(--os-windows); }
-.jobc.os-macos { border-color: var(--os-macos); }
-.jobc.os-expr { border-color: var(--text-3); border-style: dashed; }
-.jobc.os-call, .jobc.os-none, .jobc.os-unknown { border-width: 1px; margin: 1px; }
-.jobc.is-hl { box-shadow: 0 0 0 2px var(--accent); }
-.jobc-head { display: grid; gap: 2px; width: 100%; min-height: 72px; padding: 10px var(--s3); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-.jobc-head > * { display: block; min-width: 0; }
-.jobc-head:hover { background: var(--bg-muted); color: inherit; }
-.jobc-head:focus-visible { outline-offset: -2px; }
-.jobc-name { font: 600 var(--fs-meta)/var(--lh-meta) var(--font-mono); overflow-wrap: anywhere; }
-.jobc-run { font: var(--fs-caption)/var(--lh-caption) var(--font-mono); color: var(--text-2); }
-.jobc-call .jobc-run { color: var(--accent); }
-.jobc-run .rn { align-items: flex-start; }
-.jobc-run .rn .icon { margin-top: 1px; }
-.jobc-run .rn .t { white-space: normal; overflow-wrap: anywhere; }
-.jobc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin-top: var(--s1); }
-.jobc-count { display: inline-flex; align-items: center; gap: 2px; font: var(--fs-caption)/var(--lh-caption) var(--font-ui); color: var(--text-3); }
-.jobc-count .icon { --icon-size: 12px; transition: transform var(--dur-fast) ease-out; }
-.jobc.is-open .jobc-count .icon { transform: rotate(90deg); }
-.jobc-needs { display: none; margin: 0; padding: 0 var(--s3) var(--s2); font: var(--fs-caption)/var(--lh-caption) var(--font-mono); color: var(--text-3); overflow-wrap: anywhere; }
-.jobc-flow { display: none; }
+.graph .yf-card { font-size: var(--fs-body); line-height: var(--lh-body); --card-border: var(--border-strong); }
+.graph .yf-card.yf-tone-amber { --card-border: var(--os-linux); }
+.graph .yf-card.yf-tone-blue { --card-border: var(--os-windows); }
+.graph .yf-card.yf-tone-slate { --card-border: var(--os-macos); }
+.graph .yf-card.yf-tone-dashed { --card-border: var(--text-3); }
+.graph .yf .yf-card { border-color: var(--card-border); }
+/* a thin border, unless the colour of a system makes it 2px; no more specific than the rules of the
+   library for one column, whose space between cards stays */
+.graph .yf-card:where(:not(.yf-tone-amber, .yf-tone-blue, .yf-tone-slate, .yf-tone-dashed)) { border-width: 1px; margin: 1px; }
+.graph .yf .yf-card.is-hl { box-shadow: 0 0 0 2px var(--accent); }
+.graph .yf .yf-head { text-decoration: none; color: inherit; }
+.graph .yf .yf-head > .yf-line:has(.yf-icon) { min-height: 19px; }
+.graph .yf-line .yf-icon { width: 14px; height: 14px; margin-top: 1px; color: var(--text); }
+.graph .yf-count { font: var(--fs-caption)/var(--lh-caption) var(--font-ui); }
 
-.jsteps { list-style: none; margin: 0; padding: var(--s1) 0; border-top: 1px solid var(--border); }
-.js { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 6px; align-items: start; padding: 5px var(--s3) 5px 6px; }
-.js + .js { border-top: 1px solid var(--border); }
-.js .ix { font: var(--fs-caption)/20px var(--font-mono); color: var(--text-3); text-align: right; }
-.js .lbl { display: grid; gap: 1px; min-width: 0; }
-.js .lbl > * { display: block; min-width: 0; overflow-wrap: anywhere; }
-.js .sl { font: var(--fs-caption)/20px var(--font-mono); color: var(--text); }
-.js a.sl { color: var(--accent); font-weight: 600; text-decoration: none; }
-.js a.sl:hover { text-decoration: underline; }
-.js .sub { font: 11px/16px var(--font-mono); color: var(--text-3); }
-.js .kind { font: 11px/16px var(--font-ui); color: var(--text-3); }
-.js-if { grid-column: 2; justify-self: start; margin-top: 2px; height: 20px; padding: 0 5px; border-color: var(--border-control); cursor: pointer; background: var(--bg); }
-.js-if:hover, .js-if[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-.js-expr { grid-column: 2 / -1; margin-top: 2px; padding: 4px 6px; border-radius: 3px; background: var(--bg-muted); font: 11px/16px var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+.graph .yf-step { grid-template-columns: 20px minmax(0, 1fr); padding: 5px var(--s3) 5px 6px; }
+.graph .yf-step > div { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.graph .yf-label { display: block; max-width: 100%; }
+.graph .yf a.yf-label { color: var(--accent); font-weight: 600; text-decoration: none; }
+.graph .yf a.yf-label:hover { text-decoration: underline; }
+.graph .yf-uses { order: 1; margin-top: 1px; font: 11px/16px var(--font-ui); color: var(--text-3); }
+.graph .yf .yf-uses code { font: 11px/16px var(--font-mono); vertical-align: top; }
+.graph .yf button.yf-expand { order: 2; margin: 2px 0 0; height: 20px; padding: 0 5px; border-color: var(--border-control); font: 500 var(--fs-caption)/var(--lh-caption) var(--font-mono); }
+.graph .yf button.yf-expand:hover, .graph .yf button.yf-expand[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.graph .yf-expr { order: 3; align-self: stretch; margin-left: 0; font: 11px/16px var(--font-mono); }
+
+/* what a card receives and passes on, shown where the lines are not drawn */
+.graph .yf .yf-links { padding: 0; border: 0; color: var(--text); font-size: var(--fs-caption); line-height: var(--lh-caption); }
+.graph .yf-links > li:not(.yf-block) { padding: 0 var(--s3) var(--s2); font-family: var(--font-mono); color: var(--text-3); }
+.graph .yf-links > li:not(.yf-block) strong { color: inherit; font-weight: 400; }
+.graph .yf-links > li:not(.yf-block) > * + * { margin-left: 0; }
+.graph .yf-block { padding: 0 var(--s3) var(--s2); }
+.graph .yf .yf-block > ul { display: grid; gap: 4px; margin-top: 2px; }
+.graph .yf-block li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.graph .yf-block li > * + * { margin-left: 0; }
+.graph .yf-who, .graph .yf-under { width: 100%; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--text-3); overflow-wrap: anywhere; }
+.graph .yf-who > strong { color: inherit; font-weight: 400; }
+.graph .yf-block li > .yf-icon { width: 13px; height: 13px; color: var(--text-2); }
+.graph .yf-block li > code { font-family: var(--font-mono); font-size: var(--fs-small); }
+.graph .yf-block li > :is([data-icon="file"], [data-icon="value"]) { font-family: var(--font-mono); }
 
 /* ---------- 12. Handoffs and popovers ---------- */
-.hmark { position: absolute; z-index: 2; display: inline-flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); width: var(--marker, 24px); height: var(--marker, 24px); padding: 0; border: 1.5px solid var(--text-3); border-radius: 50%; background: var(--bg); color: var(--text); cursor: pointer; }
-.hmark .icon { --icon-size: 13px; }
-.hmark.value { width: var(--marker-value, 18px); height: var(--marker-value, 18px); }
-.hmark.value .icon { --icon-size: 10px; }
-.hmark:hover, .hmark[aria-expanded="true"], .hmark.hl { border-color: var(--accent); color: var(--accent); }
-.hmark.possible { border-style: dashed; }
-.hmark.demo { position: static; transform: none; cursor: default; }
-.term { position: relative; z-index: 1; display: grid; gap: 2px; width: var(--term-w); padding: var(--s2) var(--s3); border: 1px dashed var(--text-3); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.term > * { display: block; min-width: 0; }
-.term:hover, .term[aria-expanded="true"], .term.hl { border-color: var(--accent); }
-.term-k { display: flex !important; align-items: center; gap: 4px; font: var(--fs-caption)/var(--lh-caption) var(--font-ui); color: var(--text-2); }
-.term-k .icon { --icon-size: 14px; }
-.term-n { font: var(--fs-caption)/var(--lh-caption) var(--font-mono); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gpop { position: absolute; z-index: 10; width: min(360px, calc(100% - 16px)); padding: var(--s3) var(--s4); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text); box-shadow: 0 6px 20px rgb(0 0 0 / .18); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.gpop h3 { margin: 0 0 var(--s2); padding-right: 32px; font: 600 var(--fs-meta)/var(--lh-meta) var(--font-ui); overflow-wrap: anywhere; }
-.gpop h3 code, .gpop .mono { font-family: var(--font-mono); font-size: .93em; }
-.gpop dl { margin: 0; display: grid; gap: var(--s2); }
-.gpop dt { font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--text-3); }
-.gpop dd { margin: 0; overflow-wrap: anywhere; }
-.gpop ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.gpop li { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: var(--fs-small); }
-.gpop li .icon { --icon-size: 13px; color: var(--text-2); }
-.gpop .pop-close { position: absolute; top: 6px; right: 6px; height: 32px; width: 32px; padding: 0; justify-content: center; }
-.gpop .note { margin: var(--s2) 0 0; color: var(--text-2); }
-
-.flow { padding: 0 var(--s3) var(--s2); }
-.flow-h { display: block; font: 600 var(--fs-caption)/var(--lh-caption) var(--font-ui); color: var(--text-2); }
-.flow ul { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 4px; }
-.flow li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--fs-small); line-height: var(--lh-small); }
-.flow li .icon { --icon-size: 13px; color: var(--text-2); }
-.flow .who, .flow .via { width: 100%; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--text-3); overflow-wrap: anywhere; }
-.flow .mono { overflow-wrap: anywhere; }
-.flow li { overflow-wrap: anywhere; }
+.graph .yf-mark .yf-icon { width: 10px; height: 10px; }
+.graph .yf-mark.yf-large .yf-icon { width: 13px; height: 13px; }
+/* the legend shows the file marker at its size on the lines */
+.graph .yf-mark.yf-demo[data-icon="file"] { width: 24px; height: 24px; }
+.graph .yf-mark.yf-demo[data-icon="file"] .yf-icon { width: 13px; height: 13px; }
+.graph .yf-port-name { line-height: var(--lh-caption); }
+.graph .yf .yf-pop { line-height: var(--lh-meta); }
+.graph .yf .yf-pop h3 { padding-right: 32px; font: 600 var(--fs-meta)/var(--lh-meta) var(--font-ui); }
+.graph .yf .yf-pop .yf-close { height: 32px; min-width: 32px; width: 32px; padding: 0; }
+.graph .yf .yf-pop ul { display: grid; gap: 2px; padding: 0; list-style: none; }
+.graph .yf .yf-pop li { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: var(--fs-small); }
+.graph .yf-pop li > * + * { margin-left: 0; }
+.graph .yf-pop li .yf-icon { width: 13px; height: 13px; color: var(--text-2); }
+.graph .yf-pop .yf-word { margin: 0; color: inherit; font-size: inherit; }
+.graph .yf-pop dt { line-height: var(--lh-caption); }
+.graph .yf-pop dl > [data-row] dd, .graph .yf-pop dd:has(> code) { font-family: var(--font-mono); font-size: .93em; }
+.graph .yf .yf-pop code { font-size: inherit; }
+.graph .yf .yf-pop h3 code { font-size: .93em; }
+.graph .yf-pop a, .graph .yf-links a { font-family: var(--font-mono); font-size: .875em; font-weight: inherit; color: var(--accent); text-underline-offset: auto; }
+.graph .yf-pop a:hover, .graph .yf-links a:hover { color: var(--accent-hover); }
 
 /* ---------- 13. Embed mode: the host page provides navigation ---------- */
 .site-embed { display: block; max-width: none; min-height: 0; border-inline: 0; }
@@ -478,20 +469,25 @@ mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px;
   .reflist a { display: inline-flex; min-height: 44px; align-items: center; }
   .meta { gap: var(--s3) var(--s5); }
   .jd-meta { grid-template-columns: minmax(0, 1fr); }
-  .graph-figure { padding: 0; border: 0; background: none; overflow: visible; }
-  .graph-figure.can-right::after, .graph-figure.can-left::before { display: none; }
-  .gctl, .gmore, .gterms, .hmark:not(.demo), .gpop, .graph-edges { display: none !important; }
-  .gview { overflow: visible; padding: 0; }
-  .gzoom { width: auto !important; height: auto !important; }
-  .jgraph { display: block; width: auto; padding: 0 !important; transform: none !important; }
-  .gcol { display: contents; }
-  .jobc { width: auto; margin: 0 0 var(--s3); }
-  .jobc.is-hl { box-shadow: none; }
-  .jobc-needs, .jobc-flow { display: block; }
-  .jobc-head { min-height: 64px; }
-  .js { min-height: 44px; align-items: center; padding: var(--s2) var(--s3) var(--s2) var(--s2); }
-  .js .sl, .js a.sl { font-size: var(--fs-small); }
-  .js a.sl { display: inline-flex; align-items: center; min-height: 32px; }
-  .js-if { height: 32px; min-width: 44px; justify-content: center; }
-  .graph-tools .btn { width: 100%; justify-content: center; }
+  .graph .yf { container-type: inline-size; --yf-head-h: 64px; }
+  /* the script reserves this space for the lines, and leaves it behind when the page is printed */
+  .graph .yf .yf-graph { padding-bottom: 0 !important; }
+  .graph .yf .yf-card.is-hl { box-shadow: none; }
+  .graph .yf .yf-card:not(.yf-tone-amber, .yf-tone-blue, .yf-tone-slate, .yf-tone-dashed) { margin: 1px; }
+  /* the library takes back the margin of a last card, and these have 1px instead of its gap */
+  .graph .yf .yf-graph:has(> .yf-col:not(.yf-ports):last-child > .yf-card:last-child:not(.yf-tone-amber, .yf-tone-blue, .yf-tone-slate, .yf-tone-dashed)),
+  .graph .yf .yf-graph:has(> .yf-ports:last-child):has(> .yf-col:not(.yf-ports):nth-last-child(2) > .yf-card:last-child:not(.yf-tone-amber, .yf-tone-blue, .yf-tone-slate, .yf-tone-dashed)) { margin-bottom: -1px; }
+  .graph .yf .yf-btn { min-height: 44px; }
+  .graph .yf-step { min-height: 44px; align-items: center; padding: var(--s2) var(--s3) var(--s2) var(--s2); }
+  .graph .yf-label { font-size: var(--fs-small); }
+  .graph .yf .yf-step a { display: inline-flex; align-items: center; min-height: 32px; padding-block: 0; }
+  .graph .yf .yf-step:has(> div > a.yf-label) > .yf-ix { padding-top: 0; }
+  .graph .yf button.yf-expand { height: 32px; min-width: 44px; }
+  /* the number stays beside the label and what it uses, above the condition of the step */
+  .graph .yf .yf-step:has(.yf-expand) { row-gap: 0; align-items: start; }
+  .graph .yf .yf-step:has(.yf-expand) > div { display: contents; }
+  .graph .yf .yf-step:has(.yf-expand) > div > * { grid-column: 2; justify-self: start; }
+  .graph .yf .yf-step:has(.yf-expand) > div > .yf-expr { justify-self: stretch; }
+  .graph .yf .yf-step:has(.yf-expand) > .yf-ix { grid-area: 1 / 1; align-self: center; padding-top: 0; }
+  .graph .yf .yf-step:has(.yf-expand):has(.yf-uses) > .yf-ix { grid-row: 1 / span 2; }
 }

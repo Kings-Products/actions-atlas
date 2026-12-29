@@ -177,8 +177,7 @@ def _doc_text(page: DocPage) -> str:
         card.id: card
         for section in page.sections
         if isinstance(section.body, GraphBody)
-        for column in section.body.columns
-        for card in column.cards
+        for card in section.body.cards
     }
     for section in page.sections:
         if section.kind is not SectionKind.GRAPH:

@@ -1,3 +1,4 @@
+import re
 import unittest
 
 from actions_atlas.model import Edge, Handoff, HandoffKind, Handoffs
@@ -5,7 +6,6 @@ from actions_atlas.render._graph import (
     _possible_edges,
     column_depths,
     existing_needs,
-    job_width,
     shown_handoffs,
 )
 from render.support import SiteCase, broken_links, read_page
@@ -48,13 +48,34 @@ class ColumnDepthsTests(unittest.TestCase):
         self.assertEqual(existing_needs(jobs(a=None, b=["a", "x"]), "b"), ["a"])
 
 
-class JobWidthTests(unittest.TestCase):
+def cards(page):
+    """The cards of the drawing, by job id."""
+    names = [e.text for e in page.find("span", cls="yf-name")]
+    return dict(zip(names, page.find("article", cls="yf-card"), strict=True))
+
+
+def edges(page):
+    """The edges the script draws, as (from, to, style) with job ids."""
+    names = {card.attrs["data-card"]: name for name, card in cards(page).items()}
+    return [
+        (names[e.attrs["data-from"]], names[e.attrs["data-to"]], e.attrs["data-line"])
+        for e in page.find("template", cls="yf-edge")
+    ]
+
+
+class JobWidthTests(SiteCase):
+    def width(self, *names: str) -> str:
+        jobs = "".join(f"  {name}: {{runs-on: ubuntu-latest, steps: []}}\n" for name in names)
+        site = self.build({".github/workflows/w.yml": "on: push\njobs:\n" + jobs})
+        style = read_page(site, "workflows/w.html").find("div", cls="yf-graph")[0].attrs["style"]
+        return re.search(r"--yf-w: (\d+)px", style).group(1)
+
     def test_a_single_job_gets_the_wide_card(self):
-        self.assertEqual(job_width({"only": {}}), 420)
+        self.assertEqual(self.width("only"), "420")
 
     def test_the_width_follows_the_longest_job_id_within_limits(self):
-        self.assertEqual(job_width({"a": {}, "b": {}}), 200)
-        self.assertEqual(job_width({"a": {}, "x" * 100: {}}), 320)
+        self.assertEqual(self.width("a", "b"), "200")
+        self.assertEqual(self.width("a", "x" * 100), "320")
 
 
 def exit_row(name: str, job: str = "a", uncertain: bool = True, kind=HandoffKind.RUN_ARTIFACT):
@@ -135,11 +156,11 @@ class PossibleHandoffPageTests(SiteCase):
 
     def test_a_possible_exit_is_marked_in_its_terminal_label_and_title(self):
         page = self.unmatched()
-        terminal = page.find("button", cls="term")[0]
+        terminal = page.find("button", cls="yf-port")[0]
 
         self.assertIn("may be kept in the run", terminal.attrs["aria-label"])
         self.assertIn("may be kept in the run", terminal.attrs["title"])
-        self.assertIn("possible", [m.text for m in page.find("span", cls="possible")])
+        self.assertIn("possible", [m.text for m in page.find("span", cls="yf-uncertain")])
 
     def test_a_possible_exit_is_listed_as_possible_in_its_job_card(self):
         page = self.unmatched()
@@ -169,16 +190,15 @@ class PossibleHandoffPageTests(SiteCase):
     def test_an_exit_an_uncertain_edge_carries_is_not_drawn_as_an_exit(self):
         page = self.matched()
 
-        self.assertEqual(page.find("button", cls="term"), [])
+        self.assertEqual(page.find("button", cls="yf-port"), [])
         self.assertNotIn("leaving the workflow", page.text())
 
     def test_a_possible_edge_is_marked_in_the_lists_of_both_jobs_and_the_caption(self):
         page = self.matched()
 
-        items = [
-            e for e in page.find("li") if "x-${{ github.sha }}" in e.text or "from a" in e.text
-        ]
+        items = [e for e in page.find("li") if e.text.strip().startswith(("from a", "to b"))]
 
+        self.assertEqual(len(items), 2)
         self.assertTrue(all("possible" in item.text for item in items))
         self.assertIn(
             "1 hand-over that may not happen", page.find("p", cls="graph-caption")[0].text
@@ -193,9 +213,9 @@ class PossibleHandoffPageTests(SiteCase):
             }
         )
 
-        html = (site / "workflows/w.html").read_text(encoding="utf-8")
+        edge = read_page(site, "workflows/w.html").find("template", cls="yf-edge")[0]
 
-        self.assertIn('"uncertain": true', html)
+        self.assertIn("data-uncertain", edge.attrs)
 
     def mixed(self):
         token = "github-token: t"
@@ -222,14 +242,11 @@ class PossibleHandoffPageTests(SiteCase):
         self.assertIn("1 hand-over that may not happen", text)
 
     def test_only_the_guessed_rows_are_marked_in_the_job_cards(self):
-        items = [
-            " ".join(e.text.split())
-            for e in self.mixed().find("li")
-            if "·" in e.text or "to " in e.text or "from " in e.text
-        ]
+        # The first line of each entry: whom it is about and, when guessed, its mark.
+        rows = [" ".join(e.text.split()) for e in self.mixed().find("span", cls="yf-who")]
 
-        marked = {text.removesuffix(" possible") for text in items if text.endswith("possible")}
-        plain = {text for text in items if not text.endswith("possible")}
+        marked = {text.removesuffix(" possible") for text in rows if text.endswith("possible")}
+        plain = {text for text in rows if not text.endswith("possible")}
 
         self.assertEqual(
             marked,
@@ -252,7 +269,7 @@ class GraphPageTests(SiteCase):
 
     @staticmethod
     def expand_buttons(page):
-        return [b for b in page.find("button") if b.text == "Expand all"]
+        return [b for b in page.find("button", cls="yf-btn") if "data-yf-all" in b.attrs]
 
     def test_each_job_is_a_card_in_the_column_of_its_depth(self):
         page = self.graph(
@@ -260,9 +277,9 @@ class GraphPageTests(SiteCase):
             "  b: {runs-on: ubuntu-latest, needs: a, steps: []}\n"
         )
 
-        cards = {c.attrs["data-job"]: c.attrs["data-col"] for c in page.find("article", cls="jobc")}
+        columns = {name: card.attrs["data-col"] for name, card in cards(page).items()}
 
-        self.assertEqual(cards, {"a": "0", "b": "1"})
+        self.assertEqual(columns, {"a": "0", "b": "1"})
 
     def test_a_card_records_the_jobs_it_needs_for_the_edge_script(self):
         page = self.graph(
@@ -270,7 +287,7 @@ class GraphPageTests(SiteCase):
             "  b: {runs-on: ubuntu-latest, needs: [a, ghost], steps: []}\n"
         )
 
-        self.assertEqual(page.find("article", cls="jobc", data_job="b")[0].attrs["data-needs"], "a")
+        self.assertEqual(edges(page), [("a", "b", "solid")])
 
     def test_a_workflow_with_a_cycle_renders_without_drawing_the_back_edge(self):
         page = self.graph(
@@ -278,14 +295,14 @@ class GraphPageTests(SiteCase):
             "  b: {runs-on: ubuntu-latest, needs: a, steps: []}\n"
         )
 
-        needs = sorted(c.attrs["data-needs"] for c in page.find("article", cls="jobc"))
-
-        self.assertEqual(needs, ["", "b"])
+        self.assertEqual(len(cards(page)), 2)
+        self.assertEqual(edges(page), [("b", "a", "solid")])
 
     def test_a_single_job_starts_open_and_has_no_expand_all(self):
         page = self.graph("on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: x}]}\n")
 
-        self.assertEqual(page.find("button", cls="jobc-head")[0].attrs["aria-expanded"], "true")
+        self.assertEqual(page.find("button", cls="yf-head")[0].attrs["aria-expanded"], "true")
+        self.assertNotIn("data-closed", cards(page)["a"].attrs)
         self.assertEqual(self.expand_buttons(page), [])
 
     def test_several_jobs_start_collapsed_with_an_expand_all_button(self):
@@ -294,9 +311,8 @@ class GraphPageTests(SiteCase):
             "  b: {runs-on: ubuntu-latest, steps: [{run: x}]}\n"
         )
 
-        heads = page.find("button", cls="jobc-head")
-
-        self.assertEqual({h.attrs["aria-expanded"] for h in heads}, {"false"})
+        # The script closes the cards the markup marks, so that without it every step shows.
+        self.assertTrue(all("data-closed" in card.attrs for card in cards(page).values()))
         self.assertEqual(len(self.expand_buttons(page)), 1)
 
     def test_a_card_border_class_follows_the_operating_system(self):
@@ -306,31 +322,37 @@ class GraphPageTests(SiteCase):
             "  u: {runs-on: [self-hosted, gpu], steps: []}\n"
         )
 
-        classes = {
-            c.attrs["data-job"]: (
-                c.classes & {"os-linux", "os-windows", "os-macos", "os-expr", "os-unknown"}
-            )
-            for c in page.find("article", cls="jobc")
+        tones = {
+            "yf-tone-amber",
+            "yf-tone-blue",
+            "yf-tone-slate",
+            "yf-tone-dashed",
+            "yf-tone-plain",
         }
+        classes = {name: card.classes & tones for name, card in cards(page).items()}
 
         self.assertEqual(
             classes,
             {
-                "l": {"os-linux"},
-                "w": {"os-windows"},
-                "m": {"os-macos"},
-                "e": {"os-expr"},
-                "u": {"os-unknown"},
+                "l": {"yf-tone-amber"},
+                "w": {"yf-tone-blue"},
+                "m": {"yf-tone-slate"},
+                "e": {"yf-tone-dashed"},
+                "u": {"yf-tone-plain"},
             },
         )
 
     def test_an_unknown_runner_shows_its_raw_label_without_an_icon(self):
         page = self.graph("on: push\njobs:\n  u: {runs-on: [self-hosted, gpu], steps: []}\n")
 
-        runner = page.find("span", cls="rn")[0]
+        runner = page.find("span", cls="yf-line")[0]
 
         self.assertEqual(runner.text.strip(), "self-hosted, gpu")
         self.assertEqual(runner.attrs["title"], "Runner: self-hosted, gpu")
+        self.assertEqual(
+            [u for u in page.find("use") if u.attrs["href"].endswith(("-i-linux", "-i-variable"))],
+            [],
+        )
 
     def test_a_job_calling_a_workflow_links_to_it(self):
         site = self.build(
@@ -342,13 +364,13 @@ class GraphPageTests(SiteCase):
 
         page = read_page(site, "workflows/w.html")
 
-        self.assertIn("leaf.html", page.find("a", cls="jobc-head")[0].attrs["href"])
+        self.assertIn("leaf.html", page.find("a", cls="yf-head")[0].attrs["href"])
 
     def test_a_call_to_an_external_workflow_links_to_its_repository(self):
         page = self.graph("on: push\njobs:\n  c: {uses: other/repo/.github/workflows/x.yml@v1}\n")
 
         self.assertEqual(
-            page.find("a", cls="jobc-head")[0].attrs["href"], "https://github.com/other/repo"
+            page.find("a", cls="yf-head")[0].attrs["href"], "https://github.com/other/repo"
         )
 
     def test_a_step_condition_sits_behind_a_toggle(self):
@@ -356,7 +378,7 @@ class GraphPageTests(SiteCase):
             "on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: x, if: always()}]}\n"
         )
 
-        toggle = page.find("button", cls="js-if")[0]
+        toggle = page.find("button", cls="yf-expand")[0]
 
         self.assertEqual(toggle.attrs["aria-expanded"], "false")
         self.assertIn(toggle.attrs["aria-controls"], page.ids())
@@ -373,8 +395,12 @@ class GraphPageTests(SiteCase):
 
         page = read_page(site, "workflows/w.html")
 
-        self.assertEqual(len(page.find("button", cls="term")), 1)
-        self.assertIn('"files": ["dist"]', (site / "workflows/w.html").read_text(encoding="utf-8"))
+        self.assertEqual(len(page.find("button", cls="yf-port")), 1)
+        marker = page.find("template", cls="yf-edge")[0]
+        self.assertEqual(
+            (marker.attrs["data-icon"], marker.attrs["data-label"]),
+            ("file", "a passes to b: file dist"),
+        )
 
     def test_a_terminal_shows_its_full_name_on_hover(self):
         name = "installer-of-the-latest-release-asset-with-a-long-name"
@@ -386,7 +412,7 @@ class GraphPageTests(SiteCase):
             }
         )
 
-        terminal = read_page(site, "workflows/w.html").find("button", cls="term")[0]
+        terminal = read_page(site, "workflows/w.html").find("button", cls="yf-port")[0]
 
         self.assertIn(name, terminal.attrs["title"])
 
@@ -412,9 +438,9 @@ class GraphPageTests(SiteCase):
     def test_a_handoff_past_a_job_in_between_is_listed_for_the_edge_script(self):
         page = self.graph(self.INDIRECT)
 
-        card = page.find("article", cls="jobc", data_job="c")[0]
+        into_c = [(source, line) for source, target, line in edges(page) if target == "c"]
 
-        self.assertEqual((card.attrs["data-needs"], card.attrs["data-passes"]), ("b", "a"))
+        self.assertEqual(into_c, [("b", "solid"), ("a", "dotted")])
 
     def test_the_caption_counts_several_outputs_in_the_plural(self):
         upload = "      - uses: actions/upload-artifact@v4\n        with: {name: %s, path: x}\n"
@@ -430,20 +456,13 @@ class GraphPageTests(SiteCase):
     def test_a_job_with_only_direct_needs_has_no_passes(self):
         page = self.graph(self.INDIRECT)
 
-        self.assertEqual(page.find("article", cls="jobc", data_job="b")[0].attrs["data-passes"], "")
+        self.assertEqual([line for _, target, line in edges(page) if target == "b"], ["solid"])
 
     def test_the_legend_and_caption_tell_about_a_handoff_past_a_job_in_between(self):
         page = self.graph(self.INDIRECT)
 
         self.assertIn("passed on past a job in between", page.text())
         self.assertIn("1 hand-over past a job in between", page.text())
-
-    def test_a_handoff_past_a_job_in_between_adds_a_lane_above_the_cards(self):
-        site = self.build({".github/workflows/w.yml": self.INDIRECT})
-
-        html = (site / "workflows/w.html").read_text(encoding="utf-8")
-
-        self.assertIn("--pad-top: 40px", html)
 
     def test_a_job_that_uses_a_local_action_has_a_link_that_resolves(self):
         site = self.build(
@@ -454,7 +473,7 @@ class GraphPageTests(SiteCase):
         )
 
         self.assertEqual(broken_links(site), [])
-        head = read_page(site, "workflows/w.html").find("a", cls="jobc-head")[0]
+        head = read_page(site, "workflows/w.html").find("a", cls="yf-head")[0]
         self.assertEqual(head.attrs["href"], "../actions/build.html")
 
     ARTIFACTS = (
@@ -509,15 +528,6 @@ class GraphPageTests(SiteCase):
 
         self.assertIn("receives from a made", text)
 
-    def test_the_graph_keeps_a_lane_below_the_cards_for_each_file_that_enters_or_leaves(self):
-        site = self.build(
-            {".github/workflows/w.yml": self.ARTIFACTS, "actions-atlas.yml": self.OUTSIDE}
-        )
-
-        html = (site / "workflows/w.html").read_text(encoding="utf-8")
-
-        self.assertRegex(html, r"--pad-bottom: (2[6-9]|[3-9]\d)px")
-
     def test_a_job_that_uses_a_local_action_is_announced_as_an_action(self):
         site = self.build(
             {
@@ -528,7 +538,7 @@ class GraphPageTests(SiteCase):
 
         page = read_page(site, "workflows/w.html")
 
-        head = page.find("a", cls="jobc-head")[0]
+        head = page.find("a", cls="yf-head")[0]
         self.assertEqual(head.attrs["aria-label"], "Job j: opens the action build")
         self.assertIn("calls action", page.text())
         self.assertNotIn("calls workflow", page.text())
@@ -543,14 +553,14 @@ class GraphPageTests(SiteCase):
 
         page = read_page(site, "workflows/w.html")
 
-        head = page.find("a", cls="jobc-head")[0]
+        head = page.find("a", cls="yf-head")[0]
         self.assertEqual(head.attrs["aria-label"], "Job j: opens the reusable workflow leaf")
         self.assertIn("calls workflow", page.text())
 
     def test_a_job_condition_of_false_still_marks_the_card(self):
         page = self.graph("on: push\njobs:\n  a: {runs-on: ubuntu-latest, if: false, steps: []}\n")
 
-        titles = [m.attrs.get("title") for m in page.find("span", cls="mk")]
+        titles = [m.attrs.get("title") for m in page.find("span", cls="yf-tag")]
 
         self.assertIn("if: false", titles)
         self.assertIn("conditional", page.text())
@@ -560,9 +570,9 @@ class GraphPageTests(SiteCase):
             "on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: x, if: false}]}\n"
         )
 
-        self.assertEqual(len(page.find("button", cls="js-if")), 1)
+        self.assertEqual(len(page.find("button", cls="yf-expand")), 1)
         self.assertIn(
-            "if: false", page.text() + " ".join(e.text for e in page.find("span", cls="js-expr"))
+            "if: false", page.text() + " ".join(e.text for e in page.find("span", cls="yf-expr"))
         )
 
     def test_a_workflow_without_jobs_has_no_graph_and_no_jobs_section(self):
