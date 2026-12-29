@@ -4,6 +4,8 @@ import unittest
 from importlib.resources import files
 from pathlib import Path
 
+from yaml2flow import stylesheet
+
 from actions_atlas._rules import HostTheme
 from actions_atlas.render._assets import resolve_style, write_assets
 from actions_atlas.render._options import OptionsError, Style
@@ -48,7 +50,14 @@ class ContrastTests(unittest.TestCase):
     def test_every_control_draws_its_border_with_the_control_token(self):
         css = files("actions_atlas").joinpath("static", "site.css").read_text(encoding="utf-8")
 
-        for selector in (".btn", ".input", ".seg", ".search-box", ".js-if", ".mtoc"):
+        for selector in (
+            ".btn",
+            ".input",
+            ".seg",
+            ".search-box",
+            ".graph .yf button.yf-expand",
+            ".mtoc",
+        ):
             rule = re.search(rf"^\s*{re.escape(selector)} \{{[^}}]*\}}", css, re.MULTILINE)
             self.assertIsNotNone(rule, selector)
             self.assertIn("var(--border-control)", rule.group(), selector)
@@ -96,11 +105,12 @@ class WriteAssetsTests(unittest.TestCase):
             ["favicon.svg", "site.css", "site.js"],
         )
 
-    def test_the_default_sheet_is_the_packaged_one_byte_for_byte(self):
+    def test_the_default_sheet_is_the_graph_sheet_then_the_packaged_one(self):
         write_assets(self.output, None)
 
         packaged = Path(__file__).parents[2] / "src/actions_atlas/static/site.css"
-        self.assertEqual((self.output / "assets/site.css").read_bytes(), packaged.read_bytes())
+        expected = f"{stylesheet(stack_at=760)}\n{packaged.read_text(encoding='utf-8')}"
+        self.assertEqual((self.output / "assets/site.css").read_bytes(), expected.encode("utf-8"))
 
     def test_a_custom_sheet_is_copied_and_listed_after_the_default_one(self):
         custom = self.output.parent / "mine.css"

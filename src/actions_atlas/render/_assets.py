@@ -10,6 +10,9 @@ import re
 from importlib.resources import files
 from pathlib import Path
 
+from yaml2flow import script as graph_script
+from yaml2flow import stylesheet as graph_stylesheet
+
 from .._rules import HostTheme
 from ._links import ASSETS_DIR
 from ._options import OptionsError, Style
@@ -74,8 +77,11 @@ def write_assets(
     """
     target = output / ASSETS_DIR
     target.mkdir(parents=True, exist_ok=True)
-    for name in (SITE_CSS, SITE_JS, FAVICON):
-        (target / name).write_bytes(_static(name))
+    (target / FAVICON).write_bytes(_static(FAVICON))
+    # The job graph is drawn by yaml2flow, which brings its own sheet and script. Its sheet goes
+    # first, so that the site's theme of it wins.
+    _write_text(target / SITE_CSS, f"{_graph_sheet()}\n{_text(SITE_CSS)}")
+    _write_text(target / SITE_JS, f"{_text(SITE_JS)}\n{graph_script()}")
     sheets = [SITE_CSS]
     if custom_style is not None:
         (target / STYLE_CSS).write_bytes(custom_style.read_bytes())
@@ -89,11 +95,21 @@ def _static(name: str) -> bytes:
     return files("actions_atlas").joinpath("static", name).read_bytes()
 
 
+def _graph_sheet() -> str:
+    # A drawing asks for its own width only on a narrow page (760px), where it is always narrower
+    # than the page: with that width here, every narrow page stacks, whatever its padding.
+    return graph_stylesheet(stack_at=760)
+
+
+def _text(name: str) -> str:
+    return _static(name).decode("utf-8")
+
+
 def _adapt_to_host(
     target: Path, custom_style: Path | None, theme: HostTheme, layered: bool
 ) -> None:
     """Replace the sheets and the script of `target` with their forms for a host page."""
-    sheet = _static(SITE_CSS).decode("utf-8").replace(_PHONE_QUERY, _HOSTED_PHONE_QUERY)
+    sheet = _text(SITE_CSS).replace(_PHONE_QUERY, _HOSTED_PHONE_QUERY)
     sheet = _HOST_TOKENS.sub(r"--\1: var(--aa-\1, \2);", sheet)
     scoped = scope_css(sheet, theme)
     if layered:
@@ -106,13 +122,14 @@ def _adapt_to_host(
     _write_text(
         target / SITE_CSS,
         _static(_HOST_RESET_CSS).decode("utf-8")
+        + scope_css(_graph_sheet(), theme)
         + scoped
         + _static(_HOST_CSS).decode("utf-8")
         # Scoped like the sheets, so that the configured theme decides it too.
         + scope_css(_COLOR_SCHEME, theme)
         + anchors,
     )
-    script = _static(SITE_JS).decode("utf-8")
+    script = f"{_text(SITE_JS)}\n{graph_script()}"
     _write_text(
         target / SITE_JS,
         "(() => {\n"

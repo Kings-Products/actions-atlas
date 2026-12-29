@@ -51,6 +51,8 @@ class Page(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag in ("script", "style"):
             self._ignore -= 1
+        if tag in _VOID:  # `<use/>` also arrives here, and must not close its parents
+            return
         while self._open:
             if self._open.pop().tag == tag:
                 break

@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from yaml2flow import TrustedLink
+
 from ._names import ROOT_ACTION_KEY
 
 INDEX_PATH = "index.html"
@@ -121,7 +123,8 @@ class PageLinks:
     def to(self, path: str) -> str:
         """Link to a path inside the site."""
         if self.base_url is not None:
-            return f"{self.base_url.rstrip('/')}/{quote(path)}"
+            # The operator chose the base URL, so the graph keeps it whatever its form.
+            return TrustedLink(f"{self.base_url.rstrip('/')}/{quote(path)}")
         return quote(posixpath.relpath(path, posixpath.dirname(self.here) or "."))
 
     def action(self, key: str) -> str:

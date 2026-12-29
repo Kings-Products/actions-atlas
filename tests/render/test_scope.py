@@ -103,6 +103,12 @@ class ScopeCssTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 self.assertEqual(scope_css(f"{selector} {{}}"), ".actions-atlas .x {}\n")
 
+    def test_a_root_wrapped_to_weigh_nothing_keeps_its_condition(self):
+        scoped = scope_css(':where(:root:not([data-theme="light"])) { x: 1 }')
+
+        mark = ':not([data-theme="light"])'
+        self.assertEqual(scoped, f"body{mark}:is(html{mark} > body) .actions-atlas {{ x: 1 }}\n")
+
     def test_an_escaped_class_name_is_not_a_theme_mark(self):
         self.assertEqual(scope_css(".dark\\:x {}"), ".actions-atlas .dark\\:x {}\n")
 

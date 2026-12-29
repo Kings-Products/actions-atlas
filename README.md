@@ -60,6 +60,7 @@ To have an AI set the tool up, give it
 |---|---|---|
 | [Jinja](https://github.com/pallets/jinja) | Python dependency: page templates | BSD-3-Clause |
 | [PyYAML](https://github.com/yaml/pyyaml) | Python dependency: YAML | MIT |
+| [yaml2flow](https://github.com/Kings-Products/yaml2flow) | Python dependency: the job graph of workflow pages; its sheet and script are part of a site | Apache-2.0 |
 
 ## Author
 
