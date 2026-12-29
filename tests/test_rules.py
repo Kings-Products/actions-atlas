@@ -1,10 +1,19 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from actions_atlas import Action, ActionType, ConfigError, HandoffKind, Role
 from actions_atlas._discovery import EXCLUDED_DIRS
-from actions_atlas._rules import DEFAULT_RULES, Rule, bind_actions, find_config, load_config
+from actions_atlas._rules import (
+    DEFAULT_RULES,
+    HostConfig,
+    HostTheme,
+    Rule,
+    bind_actions,
+    find_config,
+    load_config,
+)
 
 
 class LoadRulesTests(unittest.TestCase):
@@ -182,6 +191,39 @@ class ExcludeTests(unittest.TestCase):
         for entry in ("''", "/abs", "../up", "a/../b", "a/./b", "a\\\\b", "'.'"):
             with self.subTest(entry), self.assertRaisesRegex(ConfigError, "exclude entry"):
                 self.exclude(f"exclude: [{entry}]\n")
+
+
+class HostTests(unittest.TestCase):
+    def host(self, text: str) -> HostConfig:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "actions-atlas.yml"
+            path.write_text(text, encoding="utf-8")
+            return load_config(path).host
+
+    def test_without_the_key_the_defaults_apply(self):
+        self.assertEqual(self.host("llms: true\n"), HostConfig())
+
+    def test_the_templates_the_class_and_the_theme_are_read(self):
+        text = "host:\n  item: '<a href={href}>{label}</a>'\n  current: active\n  theme: dark\n"
+
+        host = self.host(text)
+
+        self.assertEqual(
+            host, HostConfig(None, "<a href={href}>{label}</a>", "active", HostTheme.DARK)
+        )
+
+    def test_mistakes_are_refused(self):
+        cases = {
+            "host: yes\n": "host must be a mapping",
+            "host: {menu: x}\n": "unknown host key",
+            "host: {theme: blue}\n": "theme must be one of auto, light, dark",
+            "host: {group: '<ul></ul>'}\n": "group must hold {items}",
+            "host: {item: '<a>{label}</a>'}\n": "item must hold {href} and {label}",
+            "host: {current: 1}\n": "current must be a string",
+        }
+        for text, message in cases.items():
+            with self.subTest(text), self.assertRaisesRegex(ConfigError, re.escape(message)):
+                self.host(text)
 
 
 class LlmsSwitchTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""The `actions-atlas.yml` config: the rule table, the folders left out of the scan and `llms`.
+"""The `actions-atlas.yml` config: the rule table, the folders left out, `llms` and `host`.
 
 A rule tells which steps move files in or out of a workflow run. It matches a step by the action it
 uses (`uses` for an external action, `action` for a local one) or by a substring of its `run`
@@ -7,6 +7,7 @@ script, and may require a `with` input to be set.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -16,7 +17,9 @@ from .model import Action, HandoffKind, Role
 
 CONFIG_NAMES = ("actions-atlas.yml", ".actions-atlas.yml")
 
-_TOP_LEVEL_KEYS = frozenset({"handoffs", "exclude", "llms"})
+_TOP_LEVEL_KEYS = frozenset({"handoffs", "exclude", "llms", "host"})
+_HOST_KEYS = frozenset({"group", "item", "current", "theme"})
+_PLACEHOLDERS = {"group": ("{items}",), "item": ("{href}", "{label}")}
 _FIELDS = frozenset({"uses", "action", "run", "input", "role", "kind", "name"})
 _MATCHERS = ("uses", "action", "run")
 
@@ -42,6 +45,28 @@ class Rule:
     """A `with` input that must be set for the rule to match."""
 
 
+class HostTheme(StrEnum):
+    """Which theme the pages inside a host site take."""
+
+    AUTO = "auto"
+    """Dark when the host marks dark on `html` or `body`, else light."""
+    LIGHT = "light"
+    DARK = "dark"
+
+
+@dataclass(frozen=True, slots=True)
+class HostConfig:
+    """What `host:` holds: how the pages fit into an existing site."""
+
+    group: str | None = None
+    """Markup of one menu group, with `{items}`; None for a nested list."""
+    item: str | None = None
+    """Markup of one menu entry, with `{href}` and `{label}`; None for a list item."""
+    current: str = "current"
+    """Class of the menu entry of the page being read."""
+    theme: HostTheme = HostTheme.AUTO
+
+
 @dataclass(frozen=True, slots=True)
 class Config:
     """What `actions-atlas.yml` holds; without a file, the defaults."""
@@ -52,6 +77,8 @@ class Config:
     """Folder names or repository-relative paths left out of the scan; `exclude:` replaces them."""
     llms: bool = True
     """Whether the site is also published as Markdown, for AI readers."""
+    host: HostConfig = HostConfig()
+    """How the pages fit into an existing site, with `--host-page`."""
 
 
 DEFAULT_RULES: tuple[Rule, ...] = (
@@ -114,7 +141,28 @@ def load_config(path: Path | None) -> Config:
     if not isinstance(llms, bool):
         raise ConfigError(f"{path}: llms must be true or false")
     exclude = _parse_exclude(path, data["exclude"]) if "exclude" in data else EXCLUDED_DIRS
-    return Config(rules, exclude, llms)
+    return Config(rules, exclude, llms, _parse_host(path, data.get("host")))
+
+
+def _parse_host(path: Path, raw: Any) -> HostConfig:
+    """Validate the `host` mapping: menu templates, the current class and the theme."""
+    if raw is None:
+        return HostConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: host must be a mapping")
+    unknown = set(raw) - _HOST_KEYS
+    if unknown:
+        raise ConfigError(f"{path}: unknown host key(s) {_names(unknown)}")
+    for field in raw:
+        _require_text(f"{path}: host", raw, field)
+    for field, placeholders in _PLACEHOLDERS.items():
+        if field in raw and not all(name in raw[field] for name in placeholders):
+            raise ConfigError(f"{path}: host: {field} must hold {' and '.join(placeholders)}")
+    try:
+        theme = HostTheme(raw.get("theme", HostTheme.AUTO))
+    except ValueError:
+        raise ConfigError(f"{path}: host: theme must be one of {', '.join(HostTheme)}") from None
+    return HostConfig(raw.get("group"), raw.get("item"), raw.get("current", "current"), theme)
 
 
 def bind_actions(

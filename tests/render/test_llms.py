@@ -364,6 +364,54 @@ class LlmsSiteTests(SiteCase):
         )
 
 
+class LlmsSectionTests(SiteCase):
+    def test_required_inputs_are_listed_before_optional_ones(self):
+        site = self.build(
+            {
+                "actions/two/action.yml": """
+                    name: two
+                    inputs:
+                      later: {description: L}
+                      first: {description: F, required: true}
+                    runs: {using: composite, steps: [{run: echo, shell: bash}]}
+                    """
+            }
+        )
+
+        page = (site / "actions/two.md").read_text(encoding="utf-8")
+
+        self.assertIn("- `first` (required): F\n- `later` (optional): L\n", page)
+
+    def test_the_things_one_job_passes_on_are_separated_by_commas(self):
+        site = self.build(
+            {
+                ".github/workflows/w.yml": """
+                    on: push
+                    jobs:
+                      a:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - uses: actions/upload-artifact@v4
+                            with: {name: one, path: p}
+                          - uses: actions/upload-artifact@v4
+                            with: {name: two, path: p}
+                      b:
+                        needs: a
+                        runs-on: ubuntu-latest
+                        steps:
+                          - uses: actions/download-artifact@v4
+                            with: {name: one}
+                          - uses: actions/download-artifact@v4
+                            with: {name: two}
+                    """
+            }
+        )
+
+        page = (site / "workflows/w.md").read_text(encoding="utf-8")
+
+        self.assertIn("- from a: file `one`, file `two`\n", page)
+
+
 class LlmsFactTests(SiteCase):
     """One repository with every section and trait; each fact is one line of its Markdown."""
 

@@ -4,6 +4,7 @@ import unittest
 from importlib.resources import files
 from pathlib import Path
 
+from actions_atlas._rules import HostTheme
 from actions_atlas.render._assets import resolve_style, write_assets
 from actions_atlas.render._options import OptionsError, Style
 
@@ -111,6 +112,49 @@ class WriteAssetsTests(unittest.TestCase):
         self.assertEqual(
             (self.output / "assets/style.css").read_text(encoding="utf-8"), custom.read_text()
         )
+
+    def test_a_hosted_sheet_is_scoped_and_lets_the_host_lend_its_tokens(self):
+        write_assets(self.output, None, HostTheme.AUTO)
+
+        css = (self.output / "assets/site.css").read_text(encoding="utf-8")
+        self.assertIn("--accent: var(--aa-accent, #0A6C76);", css)
+        self.assertIn("@container site (max-width: 600px)", css)
+        self.assertNotIn(":root", css)
+
+    def test_a_configured_theme_decides_what_the_browser_draws(self):
+        for theme, last in ((HostTheme.LIGHT, "light"), (HostTheme.DARK, "dark")):
+            with self.subTest(theme=theme):
+                write_assets(self.output, None, theme)
+
+                css = (self.output / "assets" / "site.css").read_text(encoding="utf-8")
+                rules = re.findall(r"(\.actions-atlas(?::not\(\*\))?) \{ color-scheme: (\w+)", css)
+                self.assertEqual([s for rule, s in rules if ":not" not in rule][-1], last)
+
+    def test_the_margin_above_an_anchor_is_left_to_the_host(self):
+        for layered, expected in (
+            (True, ".actions-atlas [id]:target { scroll-margin-top: revert-layer; }"),
+            (False, ":where(.actions-atlas) [id] {"),
+        ):
+            with self.subTest(layered=layered):
+                write_assets(self.output, None, HostTheme.AUTO, layered)
+
+                css = (self.output / "assets" / "site.css").read_text(encoding="utf-8")
+                self.assertIn(expected, css)
+
+    def test_a_hosted_script_is_the_packaged_one_wrapped(self):
+        write_assets(self.output, None, HostTheme.AUTO)
+
+        packaged = Path(__file__).parents[2] / "src/actions_atlas/static/site.js"
+        script = (self.output / "assets/site.js").read_text(encoding="utf-8")
+        self.assertIn(packaged.read_text(encoding="utf-8"), script)
+        self.assertIn("((document) => {", script)
+
+    def test_a_custom_sheet_of_a_hosted_site_that_is_not_text_is_refused(self):
+        custom = self.output.parent / "mine.css"
+        custom.write_bytes(b"\xff\xfe\x00")
+
+        with self.assertRaisesRegex(OptionsError, "mine.css"):
+            write_assets(self.output, custom, HostTheme.AUTO)
 
     def test_writing_again_replaces_the_files_of_the_first_run(self):
         write_assets(self.output, None)

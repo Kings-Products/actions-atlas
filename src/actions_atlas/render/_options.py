@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from .._rules import HostConfig
 from ..model import Model
 
 DEFAULT_BRANCH = "main"
@@ -39,6 +40,9 @@ class SiteOptions:
         tags: Tags of the repository; a `vN` ref is written only when the tag `vN` is among them.
         source_links: Link to the source files on GitHub; off when the remote is on another host.
         llms: Also publish every page as Markdown, with `llms.txt` and `llms-full.txt`.
+        host_page: A built page of an existing site, used as the template of every page; the
+            pages are then rendered embedded.
+        host: How the pages fit into that site.
     """
 
     ref: str | None = None
@@ -51,6 +55,8 @@ class SiteOptions:
     tags: frozenset[str] = frozenset()
     source_links: bool = True
     llms: bool = True
+    host_page: Path | None = None
+    host: HostConfig = field(default_factory=HostConfig)
 
 
 def resolve_ref(model: Model, options: SiteOptions) -> str:
