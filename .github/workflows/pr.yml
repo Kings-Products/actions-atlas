@@ -1,6 +1,6 @@
 name: pr
 
-# One graph per PR: Verify (title, actionlint, zizmor, gitleaks, dependency review) -> Tests and Docs -> Result; Workflow flow runs beside it.
+# One graph per PR: Verify (title, actionlint, zizmor, gitleaks, dependency review) -> Tests and Docs -> Result -> Self-update; Workflow flow runs beside it.
 # `Result` is the one check to require. The title-recheck workflow re-runs `Verify` by its job and step
 # names, so keep them.
 # Nothing starts on a draft: marking the PR ready for review starts the run, and so does doing it again.
@@ -137,3 +137,13 @@ jobs:
         uses: Kings-Platform/KingsActions/actions/jobs-result@v2
         with:
           needs: ${{ toJSON(needs) }}
+
+  # Merges a PR of the Kings Agent that only touches .github/ and asks for no release; any other is left alone.
+  self-update:
+    name: Self-update
+    needs: [result]
+    if: ${{ !cancelled() && needs.result.result == 'success' }}
+    permissions: {}
+    uses: Kings-Platform/KingsActions/.github/workflows/self-update.yml@v2
+    secrets:
+      actions-bot-private-key: ${{ secrets.KINGS_ACTIONS_BOT_PRIVATE_KEY }}
