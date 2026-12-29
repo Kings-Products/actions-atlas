@@ -54,6 +54,13 @@ To get that drawing as a comment on every pull request, use the
 To have an AI set the tool up, give it
 [the documentation in one file](https://kings-products.github.io/actions-atlas/llms-full.txt).
 
+## Third-party software
+
+| Name | What for | Licence |
+|---|---|---|
+| [Jinja](https://github.com/pallets/jinja) | Python dependency: page templates | BSD-3-Clause |
+| [PyYAML](https://github.com/yaml/pyyaml) | Python dependency: YAML | MIT |
+
 ## Author
 
 <table>
