@@ -19,3 +19,5 @@ jobs:
     uses: Kings-Platform/KingsActions/.github/workflows/pr-title-recheck.yml@v2
     with:
       workflow: pr.yml
+      # The same list as the check in the pipeline.
+      version-branches: main
