@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "actions-atlas"
 dynamic = ["version"]
-description = "Generates a static reference documentation site from a GitHub Actions repository."
+description = "Builds the documentation of a GitHub Actions repository: its actions and reusable workflows."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
