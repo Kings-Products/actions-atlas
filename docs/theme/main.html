@@ -7,3 +7,33 @@
   {% set line %}<p class="atlas-ai">Reading with an AI? <a href="{{ page.markdown_url | url }}">This page as Markdown</a> · <a href="{{ 'llms-full.txt' | url }}">All pages in one file</a></p>{% endset %}
   {{ body | replace("</h1>", "</h1>" ~ line) }}
 {% endblock %}
+
+{#- Shown by the theme when this version is not the latest one of versions.json. -#}
+{% block outdated %}
+  This is the documentation of an earlier version. <a href="{{ '../' ~ base_url }}"><strong>See the latest version</strong></a>
+{% endblock %}
+
+{#- The theme puts the version selector beside the title. On screens that show the GitHub link, it takes the
+    place of the release tag there. -#}
+{% block scripts %}
+  {{ super() }}
+  {% if config.extra.version %}
+  <script>
+    (() => {
+      const wide = matchMedia("(min-width: 60em)");
+      const place = () => {
+        const selector = document.querySelector(".md-version");
+        const home = document.querySelector(wide.matches ? ".md-header__source" : ".md-header__topic");
+        if (selector && home && selector.parentElement !== home) home.append(selector);
+        return selector;
+      };
+      wide.addEventListener("change", place);
+      if (!place()) {
+        const header = document.querySelector(".md-header");
+        const watch = new MutationObserver(() => place() && watch.disconnect());
+        watch.observe(header, { childList: true, subtree: true });
+      }
+    })();
+  </script>
+  {% endif %}
+{% endblock %}

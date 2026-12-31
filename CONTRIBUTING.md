@@ -102,8 +102,15 @@ wiki has a single published version, so when a merge into an `epic/**` branch pu
 the `Docs` job of a pull request into `main` and the site build from `main` fail until the epic is
 merged.
 
-The site is published by each release. To publish a text or site fix without one, run the
-`site-publish` workflow from `main` (Actions tab, or `gh workflow run site-publish.yml`).
+Each release publishes the site and keeps its own copy as the asset `site.zip`. The site shows the five
+newest versions (X.Y, each with its last patch); the repository variables `SITE_VERSIONS` and
+`SITE_PINNED_VERSIONS` change how many and keep older ones. Without a new release, run the `site-publish`
+workflow from `main` (Actions tab):
+
+| To | Run it with |
+|---|---|
+| Publish a text or site fix | `tag`: the latest release; `ref`: `main` |
+| Apply a change of those variables | Nothing filled in |
 
 ## Pull requests
 

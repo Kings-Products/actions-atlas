@@ -1,22 +1,31 @@
 # atlas: repository
 name: site-publish
 
-# Publishes the documentation site on GitHub Pages. Two ways in, same steps:
+# Publishes the documentation site on GitHub Pages, with a folder for each of the newest versions (X.Y).
+# Each release keeps its own site as the asset `site.zip`. Two ways in, same steps:
 # - the release calls it with the tag it has just published;
-# - a person runs it by hand from main to publish a wiki or site fix without a new version.
-# It always runs from main, the only branch the github-pages environment accepts, and builds `ref`.
+# - a person runs it by hand from main to fix the site of a release, or to change which versions it shows,
+#   without a new version.
+# It always runs from main, the only branch the github-pages environment accepts.
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Code the site is checked against. Keep main: it differs from the latest release only by [NONE] changes. A release tag builds the code of that release with the current wiki pages"
-        required: true
+      tag:
+        description: "Release whose site is built again. Empty = only publish again the sites the releases already have"
         type: string
-        default: main
+        default: ''
+      ref:
+        description: "Branch the site is built from, e.g. main to publish a text or site fix. Empty = the tag itself"
+        type: string
+        default: ''
+      wiki-date:
+        description: "Date and time of the wiki to build with, with its offset (2026-12-15T00:38:00-03:00; none = UTC). Empty = now"
+        type: string
+        default: ''
   workflow_call:
     inputs:
-      ref:
-        description: "Branch or tag to build the site from; in a release, the new tag"
+      tag:
+        description: "Release whose site is built, the new tag"
         required: true
         type: string
 
@@ -26,7 +35,7 @@ jobs:
   site:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write  # attaches the site of the version to its release
       pull-requests: read
       pages: write
       id-token: write
@@ -42,6 +51,7 @@ jobs:
         name: Publish the documentation
         uses: Kings-Platform/KingsActions/actions/site-publish@v2
         with:
+          tag: ${{ inputs.tag }}
           ref: ${{ inputs.ref }}
           install: "-e '.[docs]'"
           command: python -m docs
@@ -49,3 +59,6 @@ jobs:
           wiki: 'true'
           # Only a release comes right after a merge whose wiki may still be syncing.
           wiki-wait: ${{ github.event_name != 'workflow_dispatch' }}
+          wiki-date: ${{ inputs.wiki-date }}
+          versions: ${{ vars.SITE_VERSIONS || '5' }}
+          pinned-versions: ${{ vars.SITE_PINNED_VERSIONS }}
