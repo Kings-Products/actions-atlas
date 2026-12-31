@@ -1,6 +1,8 @@
 """Builds the site into `build/docs-site`.
 
 The pages come from the folder in `DOCS_WIKI`, or from a clone of the published wiki.
+A site with several versions is built once for each one: `SITE_URL` is where that version is served
+and `SITE_VERSION` its number.
 """
 
 import json
@@ -38,6 +40,17 @@ def _setting(config: str, key: str) -> str:
     return re.search(rf"^{key}: (.+)$", config, re.M)[1]
 
 
+def _config() -> str:
+    """The theme configuration, with the address and the selector of a version when there is one."""
+    config = (_DOCS / "config.yml").read_text(encoding="utf-8")
+    if url := os.environ.get("SITE_URL"):
+        config = re.sub(r"^site_url: .+$", lambda _: f"site_url: {url}", config, flags=re.M)
+    if os.environ.get("SITE_VERSION"):
+        # The selector reads the `versions.json` of the folder above.
+        config += "\nextra:\n  version:\n    provider: mike\n"
+    return config
+
+
 def prepare(wiki: Path, build: Path) -> tuple[list[Page], list[Anchor]]:
     """Writes the site sources and the Zensical configuration into `build`.
 
@@ -70,7 +83,7 @@ def prepare(wiki: Path, build: Path) -> tuple[list[Page], list[Anchor]]:
         target = sources / page.path
         target.parent.mkdir(exist_ok=True)
         target.write_text(converted, encoding="utf-8")
-    theme = (_DOCS / "config.yml").read_text(encoding="utf-8")
+    theme = _config()
     site_url, repo_url = _setting(theme, "site_url"), _setting(theme, "repo_url")
     llmstxt = {
         "full_output": "llms-full.txt",
@@ -116,12 +129,13 @@ def _build() -> None:
     site = _BUILD / "docs-site"
     _build_site(_BUILD, pages)
     checks.check_anchors(anchors, _BUILD / "pages", site)
-    config = (_DOCS / "config.yml").read_text(encoding="utf-8")
-    site_url = _setting(config, "site_url")
+    site_url = _setting(_config(), "site_url")
     checks.check_text_copies(site, site_url, pages)
     checks.check_text_pointers(site, site_url, pages)
     files = [_ROOT / "README.md", _ROOT / "CONTRIBUTING.md"]
-    checks.check_site_links(files, site_url, site)
+    # They link to the address without a version, which leads to the same page of the newest one.
+    public = _setting((_DOCS / "config.yml").read_text(encoding="utf-8"), "site_url")
+    checks.check_site_links(files, public, site)
     print(f"Built {len(pages)} pages into {site}")
 
 

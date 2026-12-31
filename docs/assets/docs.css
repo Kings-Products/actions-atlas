@@ -48,3 +48,83 @@
 .md-typeset h1:has(.atlas-logo) .headerlink {
   display: none;
 }
+
+/* The notice of an earlier version. */
+.md-banner--warning,
+.md-banner--warning a {
+  color: #1b1f24;
+}
+
+.md-banner--warning {
+  background: #e3e6ea;
+}
+
+/* The theme keeps the notice in its light scheme, so the dark colours come from the page. */
+body[data-md-color-scheme="slate"] .md-banner--warning,
+body[data-md-color-scheme="slate"] .md-banner--warning a {
+  color: #e6e8eb;
+}
+
+body[data-md-color-scheme="slate"] .md-banner--warning {
+  background: #2c3238;
+}
+
+/* The version selector takes the place of the release tag beside the GitHub link. */
+@media screen and (min-width: 60em) {
+  .md-header__source:has(.md-version) {
+    position: relative;
+  }
+
+  .md-header__source:has(.md-version) .md-source__facts {
+    margin-left: 3.1rem;
+  }
+
+  .md-header__source:has(.md-version) .md-source__fact--version {
+    display: none;
+  }
+
+  .md-header__source:has(.md-version) .md-source__repository:not(:has(.md-source__facts)) {
+    padding-bottom: 0.8rem;
+  }
+
+  .md-header__source .md-version {
+    position: absolute;
+    left: 2.05rem;
+    top: 1.1rem;
+    height: auto;
+    font-size: 0.55rem;
+    line-height: 1;
+  }
+
+  .md-header__source .md-version__current {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    margin: 0;
+    padding: 0.15rem 0.1rem;
+    font-size: 0.55rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .md-header__source .md-version__current::before {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    background: currentcolor;
+    -webkit-mask: var(--md-source-version-icon) center / contain no-repeat;
+    mask: var(--md-source-version-icon) center / contain no-repeat;
+  }
+
+  .md-header__source .md-version__current::after {
+    margin: 0;
+  }
+
+  .md-header__source .md-version__list {
+    top: 0.9rem;
+    left: 0;
+    margin: 0;
+    font-size: 0.7rem;
+  }
+}
