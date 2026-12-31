@@ -3,6 +3,7 @@
 <p align="center"><img width="380" src="https://raw.githubusercontent.com/Kings-Products/actions-atlas/main/docs/logo.svg" alt="Actions Atlas"/></p>
 
 [![Version](https://img.shields.io/pypi/v/actions-atlas?label=version&color=orange)](https://pypi.org/project/actions-atlas/)
+[![CI](https://img.shields.io/github/actions/workflow/status/Kings-Products/actions-atlas/main.yml?branch=main&event=push&label=CI)](https://github.com/Kings-Products/actions-atlas/actions/workflows/main.yml?query=branch%3Amain)
 ![Python](https://img.shields.io/badge/python-3.11+-blue?logo=python)
 [![Documentation](https://img.shields.io/badge/GitHub_Pages-documentation-8250df?logo=githubpages&logoColor=white)](https://kings-products.github.io/actions-atlas/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-brightgreen)](https://github.com/Kings-Products/actions-atlas/blob/main/LICENSE)
